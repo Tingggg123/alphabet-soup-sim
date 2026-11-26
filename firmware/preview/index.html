@@ -1,0 +1,1272 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>字母湯 畫面預覽</title>
+<style>
+  :root { --bg:#1b1b1f; --panel:#26262c; --fg:#eee; --mute:#9a9aa3; --accent:#f2b84b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, "Microsoft JhengHei", sans-serif; }
+  main { display:flex; gap:32px; padding:24px; flex-wrap:wrap; justify-content:center; align-items:flex-start; }
+  .screen { position:relative; width:480px; height:480px; border-radius:50%; overflow:hidden;
+            box-shadow:0 0 0 10px #3a3a40, 0 12px 40px #000a; cursor:grab; touch-action:none; flex:none; }
+  .screen:active { cursor:grabbing; }
+  canvas { width:100%; height:100%; image-rendering:pixelated; display:block; }
+  .slot { width:480px; height:480px; flex:none; display:flex; align-items:center; justify-content:center;
+          border-radius:50%; border:2px dashed #444; color:var(--mute); text-align:center; padding:60px; }
+  aside { width:340px; background:var(--panel); border-radius:14px; padding:18px 20px; }
+  h1 { font-size:18px; margin:0 0 4px; } h2 { font-size:14px; color:var(--mute); margin:18px 0 8px; font-weight:600; }
+  p.hint { color:var(--mute); margin:0 0 6px; font-size:13px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; }
+  .grid button, .btn { padding:7px 8px; border-radius:8px; border:1px solid #444; background:#303037; color:var(--fg); font:inherit; font-size:13px; cursor:pointer; }
+  .grid button.on { background:var(--accent); color:#222; border-color:var(--accent); font-weight:700; }
+  .btn { width:100%; margin-top:6px; }
+  .btn.primary { background:var(--accent); color:#222; border:none; font-weight:700; }
+  label.row { display:grid; grid-template-columns:96px 1fr 44px; align-items:center; gap:8px; margin:6px 0; font-size:13px; }
+  label.row output { text-align:right; color:var(--mute); font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .stats { font:12px/1.6 ui-monospace, Consolas, monospace; color:var(--mute); white-space:pre; }
+  body.mini main { padding:0; } body.mini aside { display:none; }
+  body.mini .screen { width:100vmin; height:100vmin; box-shadow:none; }
+  .checks { display:flex; gap:16px; font-size:13px; margin:6px 0; } .checks input { accent-color:var(--accent); }
+  .swatches { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; font-size:12px; color:var(--mute); }
+  .swatches label { display:flex; flex-direction:column; align-items:center; gap:4px; }
+  .swatches input[type=color] { width:100%; height:32px; border:1px solid #444; border-radius:8px; background:#303037; padding:2px; cursor:pointer; }
+  .grid button:disabled { opacity:.35; cursor:default; }
+  @font-face { font-family:"Cooper Black"; src:local("Cooper Black"), local("CooperBlack"); }
+  @font-face { font-family:"Snap ITC"; src:local("Snap ITC"), local("SnapITC-Regular"); }
+  @font-face { font-family:"Gill Sans Ultra Bold"; src:local("Gill Sans Ultra Bold"), local("GillSans-UltraBold"); }
+  @font-face { font-family:"Bauhaus 93"; src:local("Bauhaus 93"), local("Bauhaus93"); }
+  @font-face { font-family:"Berlin Sans FB Demi"; src:local("Berlin Sans FB Demi Bold"), local("BerlinSansFBDemi-Bold"); }
+  @font-face { font-family:"Arial Rounded MT Bold"; src:local("Arial Rounded MT Bold"), local("ArialRoundedMTBold"); }
+  @font-face { font-family:"jf-openhuninn-2.1"; src:local("jf-openhuninn-2.1"); }
+  @font-face { font-family:"Bakudai"; src:local("Bakudai Bold"), local("Bakudai-Bold"); }
+  @media (max-width:560px) { main{padding:16px} .screen,.slot{width:min(88vw,480px);height:min(88vw,480px)} aside{width:100%} }
+</style>
+</head>
+<body>
+<main>
+  <div class="screen" id="screen"><canvas id="c" width="240" height="240"></canvas></div>
+  <aside>
+    <h1>字母湯 畫面預覽</h1>
+    <p class="hint">按住湯面<b>繞圈拖曳</b>＝攪動；<b>空白鍵</b>＝舀一下；<b>方向鍵</b>＝傾斜湯杓。</p>
+    <button class="btn" id="pip">開成浮動視窗（永遠在最上層）</button>
+
+    <h2>繪製方式</h2>
+    <div class="grid" id="mode" style="grid-template-columns:1fr 1fr">
+      <button data-m="2d" class="on">2D 假 3D</button><button data-m="3d">3D 網格（舊）</button>
+    </div>
+    <h2>顏色</h2>
+    <div class="grid" id="palette">
+      <button data-p="mono" class="on">黑白</button><button data-p="cereal">麥片</button><button data-p="milk">牛奶</button>
+      <button data-p="cream">白醬濃湯</button><button data-p="photo">自訂圖片</button>
+    </div>
+    <div class="checks"><label><input type="checkbox" id="bowlRim"> 白色碗緣（關掉時湯一直延伸到螢幕邊）</label></div>
+    <div class="checks"><label><input type="checkbox" id="soupColOn"> 自訂湯的顏色</label>
+      <label><input type="color" id="soupCol" value="#f3f0e8"></label></div>
+    <div id="photoOpts" style="display:none">
+      <input type="file" id="photoFile" accept="image/*" style="display:none">
+      <button class="btn" id="photoPick">選擇／更換圖片…</button>
+      <label class="row">圖片大小 <input type="range" id="photoSize" min="0.1" max="3" step="0.02" value="1"><output></output></label>
+      <label class="row">左右位置 <input type="range" id="photoX" min="-150" max="150" step="1" value="0"><output></output></label>
+      <label class="row">上下位置 <input type="range" id="photoY" min="-150" max="150" step="1" value="0"><output></output></label>
+      <button class="btn" id="photoReset" style="margin-bottom:6px">圖片置中、恢復大小</button>
+      <label class="row">圖片亮度 <input type="range" id="photoBright" min="0.4" max="1.4" step="0.05" value="1"><output></output></label>
+      <label class="row">湯色覆蓋 <input type="range" id="photoVeil" min="0" max="0.85" step="0.05" value="0.35"><output></output></label>
+      <label class="row">背景模糊 <input type="range" id="photoBlur" min="0" max="5" step="0.5" value="1"><output></output></label>
+      <label class="row">背景彩度 <input type="range" id="photoSat" min="0" max="1.3" step="0.05" value="0.7"><output></output></label>
+      <div class="swatches" style="grid-template-columns:1fr 3fr"><label>湯色 <input type="color" id="photoVeilCol" value="#f3eee4"></label>
+        <p class="hint" style="margin:0;align-self:center">圖片上蓋一層半透明的湯（牛奶色），再模糊、降低彩度，字母就比較清楚。</p></div>
+      <div class="checks"><label><input type="checkbox" id="photoSpin" checked> 攪動時圖片跟著轉</label></div>
+      <p class="hint" id="photoHint">還沒有圖片，按上面的按鈕選一張。</p>
+    </div>
+
+    <h2>字母顏色</h2>
+    <div class="checks"><label><input type="checkbox" id="colorOn" checked> 彩色字母（每個字隨機三色之一）</label></div>
+    <div class="swatches">
+      <label>顏色 1 <input type="color" id="col0" value="#ff9fb8"></label>
+      <label>顏色 2 <input type="color" id="col1" value="#ffd56b"></label>
+      <label>顏色 3 <input type="color" id="col2" value="#8fd6f5"></label>
+      <label>暗部 <input type="color" id="colShadow" value="#5a3a7a"></label>
+    </div>
+    <button class="btn" id="reColor">重新隨機分配顏色</button>
+
+    <h2>字體</h2>
+    <div class="grid" id="fonts"></div>
+    <button class="btn" id="sheet">顯示 A–Z 字母表</button>
+
+    <div id="f2d">
+    <h2>立體感（2D）</h2>
+    <label class="row">筆畫加粗 <input type="range" id="grow" min="0" max="6" step="0.5" value="2.5"><output></output></label>
+    <label class="row">圓鼓程度 <input type="range" id="puff" min="1" max="14" step="0.5" value="7"><output></output></label>
+    <label class="row">側面厚度 <input type="range" id="side" min="0" max="2.5" step="0.1" value="0.9"><output></output></label>
+    <label class="row">光澤 <input type="range" id="spec" min="0" max="1.2" step="0.05" value="0.55"><output></output></label>
+    <label class="row">影子 <input type="range" id="shadow" min="0" max="1.5" step="0.1" value="1"><output></output></label>
+    <div class="checks"><label><input type="checkbox" id="toon"> 卡通色階</label><label><input type="checkbox" id="outline"> 深色描邊</label></div>
+    <div class="checks"><label><input type="checkbox" id="hideSunk" checked> 句子浮出時，其他字母沉下去消失</label></div>
+    <h2>字母外框（讓字母從背景跳出來）</h2>
+    <div class="grid" id="ring">
+      <button data-r="none" class="on">無</button><button data-r="white">白色外框</button><button data-r="dark">深色外框</button>
+    </div>
+    <label class="row">外框粗細 <input type="range" id="ringW" min="0.5" max="3.5" step="0.25" value="1.5"><output></output></label>
+    </div>
+
+    <h2>操作</h2>
+    <button class="btn primary" id="scoop">舀一下（浮出句子／散開）</button>
+
+    <h2>畫面參數</h2>
+    <label class="row">字母大小 <input type="range" id="size" min="18" max="36" step="1" value="26"><output></output></label>
+    <label class="row">字母數量 <input type="range" id="count" min="10" max="40" step="1" value="30"><output></output></label>
+    <label class="row">浮在水面 <input type="range" id="floatFrac" min="0" max="1" step="0.05" value="0.4"><output></output></label>
+    <label class="row">字母間距 <input type="range" id="minDist" min="18" max="40" step="1" value="28"><output></output></label>
+    <label class="row">傾斜側面 <input type="range" id="leanTilt" min="0" max="2" step="0.1" value="0.8"><output></output></label>
+    <label class="row">傾斜下沉 <input type="range" id="sinkTilt" min="0" max="3" step="0.1" value="1.2"><output></output></label>
+    <label class="row">漂浮抖動 <input type="range" id="jiggle" min="0" max="2" step="0.1" value="1"><output></output></label>
+    <label class="row">最高轉速 <input type="range" id="swirlMax" min="1" max="7" step="0.25" value="3"><output></output></label>
+    <label class="row">攪動自轉 <input type="range" id="spin" min="0" max="1" step="0.05" value="0.35"><output></output></label>
+    <label class="row">漣漪時長 <input type="range" id="rippleLife" min="1" max="7" step="0.2" value="3.2"><output></output></label>
+    <label class="row">漣漪 <input type="range" id="ripple" min="0" max="2" step="0.1" value="1"><output></output></label>
+    <label class="row">環境光 <input type="range" id="amb" min="0" max="0.6" step="0.02" value="0.22"><output></output></label>
+    <h2>湯面立體感（牛奶／白醬）</h2>
+    <label class="row">高光移動量 <input type="range" id="glossMove" min="0" max="1" step="0.05" value="0.5"><output></output></label>
+    <label class="row">高光變形 <input type="range" id="hlStretch" min="0" max="8" step="0.25" value="3"><output></output></label>
+    <label class="row">高光波動 <input type="range" id="hlWave" min="0" max="3" step="0.1" value="1"><output></output></label>
+    <label class="row">高光延遲（秒） <input type="range" id="glossLag" min="0" max="1.5" step="0.05" value="0.5"><output></output></label>
+    <label class="row">邊緣陰影 <input type="range" id="rimShadow" min="0" max="0.5" step="0.01" value="0.06"><output></output></label>
+    <label class="row">陰影圈位置 <input type="range" id="rimShadowU" min="0.5" max="0.98" step="0.01" value="0.86"><output></output></label>
+    <label class="row">陰影圈寬度 <input type="range" id="rimShadowW" min="0.02" max="0.3" step="0.01" value="0.07"><output></output></label>
+    <label class="row">外緣亮邊 <input type="range" id="rimLight" min="0" max="0.5" step="0.01" value="0.05"><output></output></label>
+    <label class="row">亮邊範圍 <input type="range" id="rimLightW" min="0.02" max="0.4" step="0.01" value="0.08"><output></output></label>
+    <label class="row">光線漸層 <input type="range" id="sideShade" min="0" max="0.3" step="0.01" value="0.05"><output></output></label>
+    <div class="checks"><label>陰影顏色 <input type="color" id="shadeCol" value="#000000"></label><label>亮部顏色 <input type="color" id="lightCol" value="#ffffff"></label></div>
+
+    <button class="btn" id="reset">恢復預設參數</button>
+    <p class="hint" style="margin-top:6px">調過的參數、字體、顏色會自動記住，下次打開沿用。</p>
+
+    <h2>狀態</h2>
+    <div class="stats" id="stats"></div>
+  </aside>
+</main>
+<script src="meshes.js?v=20261116"></script>
+<script src="fake3d.js?v=20261117"></script>
+<script>
+"use strict";
+// Same rendering as soup_imu.ino. The liquid (buoyancy / slosh / ripples) part is new here and
+// written C-style so it can be ported to the firmware once it feels right.
+const FONT_NAMES = { noodle: "原本麵條", arial_rounded: "Arial 圓體", cooper_black: "Cooper Black",
+  snap: "Snap 泡泡", gill_ultra: "Gill 超粗", bauhaus: "Bauhaus", berlin_sans: "Berlin 圓",
+  huninn: "jf 粉圓", bakudai: "Bakudai", comic_bold: "Comic 粗" };
+
+// ---- constants (soup_imu.ino names) ----
+const W = 240, H = 240, CX = 120, CY = 120, RIM_INNER = 113, RIM_OUTER = 120, WALL_R = 100;
+let NUM_LETTERS = 30, LETTER_PX = 26, AMBIENT = 0.22, FLOAT_FRAC = 0.4, JIGGLE = 1, RIPPLE = 1;
+let MIN_DIST = 28;   // px letters keep apart (slider "字母間距"; was 22)
+const PERSP = 0.6, FOG_MIN = 0.18, SINK_DEPTH = 0.75;
+const DEPTH_TURB = 9, TUMBLE_ACC = 40, FACEUP_K = 6, OMEGA_MAX = 7, FLUID_SPINUP = 4.5, FLUID_COAST = 0.6;
+const COUPLING = 2.5, DRIFT_ACC = 10, TURB_ACC = 260, STIR_GAIN = 0.8, SCATTER_STIR = 2.0, SCATTER_GRACE_MS = 800;
+const LIGHT_X = -0.38, LIGHT_Y = -0.48, LIGHT_Z = 0.79;
+const SOUP_BANDS = 8, ZB = 96;
+
+// ---- liquid (new) ----
+const SURFACE_D   = 0.02;   // floaters ride here (0 = surface)
+const SUNK_MIN    = 0.45;   // sunk letters rest between this and 1 (bowl bottom)
+const DRAG        = 2.4;    // 1/s, how fast a letter takes on the liquid's velocity (viscous)
+const MAX_SPEED   = 70;     // px/s, terminal speed in the soup (no slamming)
+const SLOSH_W     = 4.0;    // rad/s, slosh frequency of the liquid in the bowl
+const SLOSH_DAMP  = 1.6;    // 1/s
+const SLOSH_AMP   = 80;     // px of liquid shift per 1 g of tilt
+const TILT_SLIDE  = 300;    // px/s^2 per g: tipping the spoon makes letters drift to the low side
+                            // (drag caps it at ~50 px/s, so they glide to the wall instead of slamming)
+const TILT_DEEP   = 0.6;    // sunk letters slide this much of it (they rub on the bottom)
+const SPIN_DRIFT  = 4;      // deg/s: slow heading drift when the soup is calm
+let   SPIN_FOLLOW = 0.35;   // while stirring, letters turn this fraction of the soup's rotation (slider)
+let   SWIRL_MAX   = 3.0;    // rad/s: fastest the letters (and the drawn whirlpool) go round (slider)
+const SPIN_MAX    = 120;    // deg/s cap, so fast stirring never makes them twirl
+const TILT_MAX    = 0.18;   // rad: letters only rock a little, never flip over (no flat side shows)
+const REPEL_ACC   = 650;    // px/s^2 soft push between letters in the same layer
+const WALL_SOFT   = 14;     // px cushion before the bowl wall
+const BOB_AMP     = 0.04;   // depth bob of floaters
+let   RIPPLE_LIFE = 3.2;    // s, a ring grows and fades over this long (slider)
+const RIPPLE_R    = 22;     // px, ring radius at the end
+const RIPPLE_CALM = 10;     // px/s: a floater only ripples while it is nearly still
+                            // (sliding / being carried makes no rings, it would look like a trail)
+
+const SENTENCES = ["SCOOP","SCOOP UP","STIR AND SETTLE","SHAPE YOURSELF","LET IT SINK IN","KEEP SEARCHING",
+  "ALPHABET SOUP","TAKE YOUR TIME","DIG DEEPER","HELLO","STAY CURIOUS","SLOW DOWN","PICK ONE","WHAT IF"];
+const MAX_SENT_LETTERS = 18, SENT_R = 92;
+let LETTER_ADV = 19, LINE_H = 30;   // recomputed per font: wide fonts need more spacing
+function fontAvgWidth(f) {          // average letter width in cap heights
+  let sum = 0;
+  for (let i = 0; i < 26; i++) {
+    let lo = 1e9, hi = -1e9; const v0 = f.L[4 * i], nv = f.L[4 * i + 1];
+    for (let k = 0; k < nv; k++) { const x = f.V[3 * (v0 + k)]; if (x < lo) lo = x; if (x > hi) hi = x; }
+    sum += (hi - lo) * f.unit / 127;
+  }
+  return sum / 26;
+}
+function updateSpacing() {
+  LETTER_ADV = Math.max(17, fontAvgWidth(font) * LETTER_PX * 0.95);
+  LINE_H = Math.max(28, LETTER_PX * 1.25);
+}
+const TWO_PI = Math.PI * 2;
+
+let fontKey = "cooper_black", font = FONTS[fontKey];
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+const img = ctx.createImageData(W, H), buf = new Uint32Array(img.data.buffer);
+const zbuf = new Int32Array(ZB * ZB);
+const grey = new Uint32Array(256);
+for (let i = 0; i < 256; i++) { const g = i & 0xF8, gg = i & 0xFC; grey[i] = 0xFF000000 | (g << 16) | (gg << 8) | g; }
+// ImageData = ABGR; RGB565 steps. Clamped: a value past 255 used to wrap into black / blue specks.
+const c8 = v => v <= 0 ? 0 : v >= 255 ? 255 : v | 0;
+const rgb = (r, g, b) => 0xFF000000 | ((c8(b) & 0xF8) << 16) | ((c8(g) & 0xFC) << 8) | (c8(r) & 0xF8);
+// soup: tint applied to the broth brightness `level` (0..255). edge = how much darker toward the
+// bowl wall, dip / lip = whirlpool funnel depth / rim (fractions of level). line / ripple: colour
+// the swirl lines and ripple rings blend toward (white on dark broth, a darker cream on light soup).
+// bowl: draw a white ceramic rim. cream: thick-soup surface (sheen, slow texture, pepper, herbs).
+const PALETTES = {
+  mono:   { soup: [1, 1, 1],          ink: [1, 1, 1],          level: 34,  edge: 0.6,  dip: 0.47, lip: 0.29, line: [1, 1, 1],          ripple: [1, 1, 1] },
+  cereal: { soup: [1.15, 0.78, 0.5],  ink: [1.0, 0.76, 0.42],  level: 34,  edge: 0.6,  dip: 0.47, lip: 0.29, line: [1, 0.95, 0.85],    ripple: [1, 0.92, 0.8] },
+  // milk: cool bright white, glossy and smooth (no specks), cereal floating in it
+  milk:   { soup: [1.04, 1.025, 0.99], ink: [0.95, 0.68, 0.34], level: 234, edge: 0.035, dip: 0.05, lip: 0.02, line: [0.80, 0.77, 0.72], ripple: [0.76, 0.72, 0.66],
+            bowl: true, cream: true, specks: false, texAmp: 1.6, sheenAmp: 0, gloss: 1, shine: 110, shade: 0, glints: 1 },
+  cream:  { soup: [1.0, 0.95, 0.83],  ink: [0.95, 0.68, 0.34], level: 226, edge: 0.13, dip: 0.10, lip: 0.03, line: [0.66, 0.56, 0.42], ripple: [0.62, 0.52, 0.38],
+            bowl: true, cream: true, specks: true, texAmp: 4.5, sheenAmp: 0, gloss: 1, shine: 120, shade: 0, glints: 0.8 },
+  // your own picture as the soup surface (lines / ripples in white)
+  photo:  { soup: [1, 1, 1], ink: [1, 1, 1], level: 120, edge: 0, dip: 0, lip: 0, line: [1, 1, 1], ripple: [1, 1, 1], photo: true, bowl: true },
+};
+// Custom background picture: cropped to a square ("cover"), kept as 240x240 pixels. Saved in this
+// browser (as a small JPEG) so it is still there next time.
+let photoPx = null, photoAvg = [0.5, 0.5, 0.5], photoZoom = 1, photoX = 0, photoY = 0, photoBright = 1, photoSpin = true, photoImg = null;
+let photoVeil = 0.35, photoBlur = 1, photoSat = 0.7, photoVeilCol = [243, 238, 228];
+const PHOTO_STORE = "soupPreview.photo";
+function photoBake() {
+  if (!photoImg) { photoPx = null; return; }
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  const iw = photoImg.naturalWidth || photoImg.width, ih = photoImg.naturalHeight || photoImg.height;
+  const sc = Math.max(W / iw, H / ih) * photoZoom;
+  // size 1 = the picture just covers the bowl; smaller leaves soup colour around it
+  g.fillStyle = `rgb(${photoVeilCol.map(v => v | 0).join(",")})`; g.fillRect(0, 0, W, H);
+  g.filter = `blur(${photoBlur}px) saturate(${photoSat})`;             // soften the picture
+  const m = photoZoom >= 1 ? photoBlur * 3 : 0;                        // overdraw so blur doesn't darken the edges
+  const dw = iw * sc, dh = ih * sc, dx = (W - dw) / 2 + photoX, dy = (H - dh) / 2 + photoY;
+  g.drawImage(photoImg, dx - m, dy - m, dw + 2 * m, dh + 2 * m);
+  g.filter = "none";
+  photoPx = g.getImageData(0, 0, W, H).data;
+  for (let q = 0; q < photoPx.length; q += 4) {                        // a layer of soup over it
+    photoPx[q] += (photoVeilCol[0] - photoPx[q]) * photoVeil;
+    photoPx[q + 1] += (photoVeilCol[1] - photoPx[q + 1]) * photoVeil;
+    photoPx[q + 2] += (photoVeilCol[2] - photoPx[q + 2]) * photoVeil;
+  }
+  let r = 0, gg = 0, b = 0, n = 0;
+  for (let p = 0; p < W * H; p++) if (radTab[p] < RIM_INNER) { r += photoPx[4 * p]; gg += photoPx[4 * p + 1]; b += photoPx[4 * p + 2]; n++; }
+  photoAvg = [r / n / 255, gg / n / 255, b / n / 255];
+}
+function photoLoad(src, save) {
+  const img = new Image();
+  img.onload = () => {
+    photoImg = img; photoBake();
+    document.getElementById("photoHint").textContent = "已套用圖片（會記住，下次打開還在）。";
+    if (save) {                                  // keep a small copy so it survives a reload
+      try {
+        const c = document.createElement("canvas"); const k = Math.min(1, 480 / Math.max(img.width, img.height));
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        localStorage.setItem(PHOTO_STORE, c.toDataURL("image/jpeg", 0.85));
+      } catch (e) {}
+    }
+  };
+  img.src = src;
+}
+let curPal = PALETTES.mono;
+let soupTint = PALETTES.mono.soup, letterTint = PALETTES.mono.ink;
+// "自訂湯的顏色": the soup's base colour picked by hand (replaces the palette's tint; the palette's
+// brightness, gloss, lines and ripples stay). Same as SOUP_RGB in firmware/soup_cereal.
+let soupOverride = null;
+// "白色碗緣" off: no white ceramic rim (its grey line + white band made a hard ring at the edge);
+// instead each row's outermost soup pixel is carried on to the edge of the round screen.
+// Same as BOWL_RIM in firmware/soup_cereal.
+let bowlRim = false;
+function extendSoupToEdge() {
+  let ya = H, yb = -1;
+  const L = new Int16Array(H).fill(-1), R = new Int16Array(H).fill(-1);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (radTab[y * W + x] < RIM_INNER) { if (L[y] < 0) L[y] = x; R[y] = x; if (y < ya) ya = y; if (y > yb) yb = y; }
+  for (let y = 0; y < H; y++) {
+    const sy = y < ya ? ya : y > yb ? yb : y, row = y * W, srow = sy * W;
+    for (let x = 0; x < W; x++) {
+      const p = row + x, r = radTab[p];
+      if (r < RIM_INNER || r >= RIM_OUTER) continue;
+      buf[p] = buf[srow + (x < L[sy] ? L[sy] : x > R[sy] ? R[sy] : x)];
+    }
+  }
+}   // [r, g, b] 0..1, or null = palette colour
+function applySoupTint() {
+  soupTint = soupOverride && !curPal.photo ? soupOverride.map(c => c * 255 / curPal.level) : curPal.soup;
+  buildRimLUT();
+}
+// Coloured letters: each letter gets one of three colours at random. Shading blends from a chosen
+// shadow colour (not black) up to the letter colour. inkBase / inkShadow are set per letter.
+let colorOn = true;
+let letterColors = ["#ff9fb8", "#ffd56b", "#8fd6f5"], shadowColor = "#5a3a7a";
+const hex01 = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
+let inkCols = letterColors.map(hex01), inkShadowCol = hex01(shadowColor);
+let inkBase = [1, 1, 1], inkShadow = [0, 0, 0], fogCol = [0.1, 0.1, 0.1];
+function setInk(l) {
+  if (colorOn) { inkBase = inkCols[(l.colorIdx || 0) % 3]; inkShadow = inkShadowCol; }
+  else { inkBase = letterTint; inkShadow = [0, 0, 0]; }
+}
+const soupCol = g => rgb(Math.min(255, g * soupTint[0]), Math.min(255, g * soupTint[1]), Math.min(255, g * soupTint[2]));
+const letterColor = lum => rgb(Math.min(255, (inkShadow[0] + (inkBase[0] - inkShadow[0]) * lum) * 255),
+                               Math.min(255, (inkShadow[1] + (inkBase[1] - inkShadow[1]) * lum) * 255),
+                               Math.min(255, (inkShadow[2] + (inkBase[2] - inkShadow[2]) * lum) * 255));
+const angTab = new Uint8Array(W * H), radTab = new Uint8Array(W * H);
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  const dx = x - CX + 0.5, dy = y - CY + 0.5;
+  angTab[y * W + x] = Math.round((Math.atan2(dy, dx) + Math.PI) * 256 / TWO_PI) & 255;
+  radTab[y * W + x] = Math.min(255, Math.floor(Math.hypot(dx, dy)));
+}
+const rimLUT = new Uint32Array(256);
+function buildRimLUT() {
+  for (let r = 0; r < 256; r++) {
+    if (curPal.bowl) rimLUT[r] = r < RIM_INNER ? 0 : r < RIM_INNER + 2 ? rgb(196, 186, 168)      // soup meets the bowl
+                              : r < RIM_OUTER ? rgb(246 - (r - RIM_INNER) * 2, 244 - (r - RIM_INNER) * 2, 238 - (r - RIM_INNER) * 2) : 0xFF000000;
+    else rimLUT[r] = r < RIM_INNER ? 0 : r < RIM_INNER + 2 ? grey[235] : r < RIM_OUTER ? soupCol(60) : 0xFF000000;
+  }
+}
+buildRimLUT();
+// Whirlpool surface: smooth white spiral strokes. A set of curved line pieces (each starts and
+// ends at its own radius, so it never looks like fan blades) all curling the same way. Every frame
+// each point is placed at its angle + the soup's rotation + a wind-up that is strongest at the
+// centre, so the pieces wrap into a whirlpool the harder you stir and straighten out again when it
+// stops. Strokes are anti-aliased, thicker and brighter toward the centre, thin at the rim, and
+// taper to nothing at both ends. A second dimmer set turns slower underneath for depth.
+// (On the ESP32 the same points would go to an anti-aliased wide-line routine.)
+const NR = RIM_INNER;
+// Pieces run AROUND the bowl (long arcs at nearly the same radius), drifting slowly inward along
+// their length, so together they read as rings of water circling into a whirlpool.
+function makeSwirlPieces(seed, n, rMin, rMax) {
+  let st = seed; const rnd = () => (st = (st * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const r0 = rMin + (rMax - rMin) * (i + rnd()) / n;                 // spread evenly over the radius
+    out.push({ th0: rnd() * TWO_PI, r0, span: 2.2 + 1.8 * rnd(),     // arc length in radians
+               drift: 2 + 4 * rnd(), lum: 0.6 + 0.4 * rnd() });       // px inward per radian
+  }
+  return out;
+}
+const angF = new Float32Array(W * H);    // exact polar angle per pixel (smooth textures)
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) angF[y * W + x] = Math.atan2(y - CY + 0.5, x - CX + 0.5);
+const SWIRL_FRONT = makeSwirlPieces(11, 6, 16, NR - 10);
+const SWIRL_BACK = makeSwirlPieces(53, 3, 24, NR - 14);
+const offF = new Float32Array(NR + 1), offBk = new Float32Array(NR + 1), soupBase = new Float32Array(NR);
+const soupPal = new Uint32Array(256);
+const swirlCv = document.createElement("canvas"); swirlCv.width = W; swirlCv.height = H;
+const swirlCtx = swirlCv.getContext("2d", { willReadFrequently: true });
+let swirlP = 0, swirlWind = 0, swirlDir = 1, lineA = 0, lineB = 0;
+let swirlVis = 1;   // 0..1: the whirlpool fades out while the spoon is tipped or a sentence is up
+
+const frand = (a, b) => a + (b - a) * Math.random();
+const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+const wrapPi = a => { a = (a + Math.PI) % TWO_PI; if (a < 0) a += TWO_PI; return a - Math.PI; };
+
+// ---- state ----
+let hideSunk = true;   // sentence up -> the other letters fade away under the soup
+let L = [], forming = false, lastSentence = -1, formedAt = 0;
+let stir = 0, tiltX = 0, tiltY = 0, fluidOmega = 0, bgPhase = 0, trisDrawn = 0;
+let sloshX = 0, sloshY = 0, sloshVX = 0, sloshVY = 0;   // liquid shift (px) and its velocity
+const ripples = [];
+
+function newLetter() {
+  const r = Math.sqrt(Math.random()) * (WALL_R - 5), a = frand(0, TWO_PI);
+  const l = { x: Math.cos(a) * r, y: Math.sin(a) * r, vx: 0, vy: 0, ang: frand(-35, 35), av: 0,
+    phase: frand(0, TWO_PI), spinBias: frand(0.6, 1.6) * (Math.random() < 0.5 ? 1 : -1), ch: (Math.random() * 26) | 0,
+    inWord: false, tx: 0, ty: 0, tAng: 0, tRx: 0, tRy: 0, d: 0, vd: 0, restDepth: 0, floater: false,
+    rx: frand(-0.3, 0.3), ry: frand(-0.3, 0.3), wx: 0, wy: 0, rippleIn: frand(0.5, 5), colorIdx: (Math.random() * 3) | 0, jx: 0, jy: 0 };
+  return l;
+}
+function assignLayers() {   // first FLOAT_FRAC of the letters float, the rest rest on/near the bottom
+  const nf = Math.round(L.length * FLOAT_FRAC);
+  L.forEach((l, i) => { l.floater = i < nf; l.restDepth = l.floater ? SURFACE_D : frand(SUNK_MIN, 1); });
+}
+function setCount(n) {
+  NUM_LETTERS = n; while (L.length < n) { const l = newLetter(); L.push(l); }
+  L.length = n; assignLayers(); L.forEach(l => { if (!l.dSet) { l.d = l.restDepth; l.dSet = true; } });
+  if (forming) scatter();
+}
+setCount(NUM_LETTERS);
+
+// A ring belongs to the letter that made it and stays centred on it while it moves.
+function addRipple(src, strength) {
+  if (RIPPLE <= 0 || ripples.length > 60) return;
+  if (Math.abs(fluidOmega) > 0.4) return;                 // the soup is turning: no new rings
+  if (Math.hypot(tiltX, tiltY) > 0.06) return;            // spoon tipped: letters are sliding, no rings
+  ripples.push({ src, x: src.x, y: src.y, age: 0, amp: strength * RIPPLE });
+}
+
+// ---- sentence ----
+function layoutSentence(sent) {
+  const words = sent.split(" ").filter(Boolean);
+  for (let lines = 1; lines <= 5; lines++) {
+    const lineOf = [], used = [0, 0, 0, 0, 0]; let ln = 0, ok = true;
+    for (let w = 0; w < words.length && ok; w++) {
+      for (;;) {
+        const ly = (ln - (lines - 1) * 0.5) * LINE_H;
+        const cap = Math.floor(2 * Math.sqrt(Math.max(SENT_R * SENT_R - ly * ly, 0)) / LETTER_ADV);
+        const need = used[ln] + (used[ln] ? 1 : 0) + words[w].length;
+        if (need <= cap) { used[ln] = need; lineOf[w] = ln; break; }
+        if (used[ln] === 0 || ++ln >= lines) { ok = false; break; }
+      }
+    }
+    if (!ok) continue;
+    const nl = ln + 1, col = [0, 0, 0, 0, 0], pts = [];
+    words.forEach((wd, w) => {
+      const li = lineOf[w]; if (col[li]) col[li]++;
+      const ly = (li - (nl - 1) * 0.5) * LINE_H;
+      for (let c = 0; c < wd.length; c++, col[li]++) pts.push([(col[li] - (used[li] - 1) * 0.5) * LETTER_ADV, ly]);
+    });
+    return pts;
+  }
+  return [];
+}
+function startForming() {
+  let pick; do pick = (Math.random() * SENTENCES.length) | 0; while (pick === lastSentence);
+  lastSentence = pick;
+  const sent = SENTENCES[pick], pts = layoutSentence(sent).slice(0, MAX_SENT_LETTERS);
+  const rot = frand(-0.15, 0.15), cr = Math.cos(rot), sr = Math.sin(rot), sx = frand(-6, 6), sy = frand(-6, 6);
+  const used = new Array(NUM_LETTERS).fill(false); let k = 0;
+  for (const chr of sent) {
+    if (chr === " " || k >= pts.length) continue;
+    const want = chr.charCodeAt(0) - 65; let best = -1, bestD = 1e9;
+    L.forEach((l, i) => { if (used[i] || l.ch !== want) return; const dd = (pts[k][0] - l.x) ** 2 + (pts[k][1] - l.y) ** 2; if (dd < bestD) { bestD = dd; best = i; } });
+    if (best < 0) { let deep = -1; L.forEach((l, i) => { if (!used[i] && l.d > deep) { deep = l.d; best = i; } }); if (best < 0) break; L[best].ch = want; }
+    const l = L[best]; used[best] = true; l.inWord = true; l.surfaced = l.d < 0.15;
+    const jx = pts[k][0] + frand(-3, 3), jy = pts[k][1] + frand(-4, 4);
+    l.tx = jx * cr - jy * sr + sx; l.ty = jx * sr + jy * cr + sy;
+    l.tAng = rot * 57.3 + frand(-10, 10); l.tRx = frand(-0.12, 0.12); l.tRy = frand(-0.12, 0.12);
+    k++;
+  }
+  forming = true; formedAt = performance.now();
+}
+function scatter() {
+  for (const l of L) {
+    if (l.inWord) { l.vx += frand(-40, 40); l.vy += frand(-40, 40); addRipple(l, 0.8); }
+    l.inWord = false;
+  }
+  forming = false;
+}
+function scoop() { forming ? scatter() : startForming(); }
+
+// ---- physics ----
+function stepPhysics(dt, t) {
+  const intensity = clamp(Math.abs(fluidOmega) / OMEGA_MAX, 0, 1), kDrag = 1 - Math.exp(-dt * DRAG), kFollow = 1 - Math.exp(-dt * COUPLING);
+
+  // liquid slosh: a damped spring pulled toward the tilt (the soup piles up on the low side,
+  // overshoots, swings back). Letters are carried by its velocity, not shoved by gravity.
+  const ax = -SLOSH_W * SLOSH_W * (sloshX - tiltX * SLOSH_AMP) - 2 * SLOSH_DAMP * sloshVX;
+  const ay = -SLOSH_W * SLOSH_W * (sloshY - tiltY * SLOSH_AMP) - 2 * SLOSH_DAMP * sloshVY;
+  sloshVX += ax * dt; sloshVY += ay * dt; sloshX += sloshVX * dt; sloshY += sloshVY * dt;
+
+  for (const l of L) {
+    const depth = clamp(l.d, 0, 1);
+    if (l.inWord) {
+      const k = 14, c = 5, bx = l.tx + 2.5 * Math.sin(t * 0.9 + l.phase), by = l.ty + 2.5 * Math.cos(t * 0.7 + l.phase * 1.3);
+      l.vx += (k * (bx - l.x) - c * l.vx) * dt; l.vy += (k * (by - l.y) - c * l.vy) * dt;
+      let a = (l.ang - (l.tAng + 6 * Math.sin(t * 0.8 + l.phase))) % 360; if (a > 180) a -= 360; if (a < -180) a += 360;
+      l.ang -= a * clamp(dt * 3, 0, 1); l.av = 0;
+    } else {
+      // Turning with the soup is handled as an exact rotation about the centre (l.om, which
+      // catches up with the soup's spin), so fast stirring carries letters at full speed without
+      // drifting outward. l.vx / l.vy here are only the motion RELATIVE to that rotation:
+      // slosh (surface more than bottom), tilt, drift, pushes.
+      const sl = 1 - 0.7 * depth;
+      // Each letter rides the swirl a little differently, so they drift past each other instead of
+      // turning like one rigid plate: inner water turns faster than outer (whirlpool), surface
+      // letters are carried more than deep ones, each letter's own pace slowly wanders, and
+      // floaters react quicker than heavy sunk letters (which lag behind).
+      const omT = clamp(fluidOmega, -SWIRL_MAX, SWIRL_MAX);      // top speed of the swirl
+      const rr = Math.min(1, Math.hypot(l.x, l.y) / WALL_R);
+      const pace = (1.3 - 0.55 * rr) * (1 - 0.35 * depth)
+                 * (1 + 0.18 * Math.sin(t * 0.37 + l.phase * 2.1) + 0.08 * l.spinBias);
+      const kOm = 1 - Math.exp(-dt * (l.floater ? 2.6 : 1.4));
+      l.om = (l.om || 0) + (omT * pace - (l.om || 0)) * kOm;
+      // while stirring, letters also wander in and out a little (spiral paths, not fixed circles)
+      const wander = 22 * intensity * Math.sin(t * 0.8 + l.phase * 3.3);
+      const rx0 = rr > 0.01 ? l.x / (rr * WALL_R) : 0, ry0 = rr > 0.01 ? l.y / (rr * WALL_R) : 0;
+      l.vx += (sloshVX * sl + rx0 * wander - l.vx) * kDrag; l.vy += (sloshVY * sl + ry0 * wander - l.vy) * kDrag;
+      // tipped spoon: everything drifts downhill toward the wall; sunk letters a bit less
+      const tk = TILT_SLIDE * (1 - (1 - TILT_DEEP) * depth);
+      l.vx += tiltX * tk * dt; l.vy += tiltY * tk * dt;
+      const turb = TURB_ACC * intensity * intensity;
+      l.vx += (DRIFT_ACC * Math.sin(t * 0.7 + l.phase) + frand(-turb, turb)) * dt;
+      l.vy += (DRIFT_ACC * Math.cos(t * 0.53 + l.phase * 1.3) + frand(-turb, turb)) * dt;
+      // self-spin: a share of the soup's rotation (each letter a little different) + slow drift
+      const follow = SPIN_FOLLOW * (0.7 + 0.3 * Math.abs(l.spinBias));
+      const targetAv = clamp(fluidOmega * 57.3 * follow, -SPIN_MAX, SPIN_MAX)
+                     + SPIN_DRIFT * Math.sign(l.spinBias) * Math.sin(t * 0.13 + l.phase);
+      l.av += (targetAv - l.av) * kFollow; l.ang += l.av * dt;
+    }
+    // terminal speed through the soup (relative to the swirl): nothing slams into the wall
+    const sp = Math.hypot(l.vx, l.vy);
+    if (sp > MAX_SPEED && !l.inWord) { l.vx *= MAX_SPEED / sp; l.vy *= MAX_SPEED / sp; }
+    if (!l.inWord && l.om) {                       // exact rotation with the swirl
+      const a = l.om * dt, c = Math.cos(a), sn = Math.sin(a), x = l.x;
+      l.x = x * c - l.y * sn; l.y = x * sn + l.y * c;
+    }
+    if (l.inWord) l.om = 0;
+    l.x += l.vx * dt; l.y += l.vy * dt;
+
+    // depth: floaters bob at the surface (buoyant), sunk letters rest low; stirring lifts them
+    let dT;
+    if (l.inWord) dT = 0.06 * Math.sin(t * 1.1 + l.phase) - 0.03;
+    else if (l.floater) dT = l.restDepth + BOB_AMP * Math.sin(t * 2.1 + l.phase) + 0.25 * intensity * (0.5 + 0.5 * Math.sin(t * 1.3 + l.phase));
+    else dT = l.restDepth * (1 - 0.5 * intensity) + 0.04 * Math.sin(t * 0.6 + l.phase);
+    if (forming && !l.inWord) dT = Math.max(dT, l.floater ? 0.6 : SINK_DEPTH);   // make room under the sentence
+    const kD = l.inWord ? 5 : l.floater ? 6 : 1.2 + 1.5 * (1 - intensity);
+    l.vd += (kD * (dT - l.d) - (l.floater ? 3.5 : 2.5) * l.vd + frand(-1, 1) * DEPTH_TURB * intensity) * dt; l.d += l.vd * dt;
+    // while a sentence is up the other letters sink out of sight; they come back when it breaks up
+    const visT = forming && !l.inWord && hideSunk ? 0 : 1;
+    if (l.vis === undefined) l.vis = 1;
+    l.vis += (visT - l.vis) * Math.min(1, dt * (visT < l.vis ? 1.6 : 1.2));
+    if (l.d > 1) { l.d = 1; if (l.vd > 0) l.vd = -0.3 * l.vd; }
+    if (l.d < -0.25) { l.d = -0.25; if (l.vd < 0) l.vd = 0; }
+
+    // rings: one when a letter pops up through the surface, and now and then from a floater
+    // resting on the water. A letter that is moving makes none.
+    // Calm soup only: not while it turns, not while the spoon is tipped. While rings aren't allowed
+    // the countdown restarts, so letters don't all fire at once the moment it calms down.
+    const calmSoup = Math.abs(fluidOmega) < 0.4 && Math.hypot(tiltX, tiltY) < 0.06;
+    const atSurface = l.d < 0.12, still = Math.hypot(l.vx, l.vy) < RIPPLE_CALM;
+    if (calmSoup && atSurface && !l.wasSurface && l.vd < -0.15) addRipple(l, 1.0);
+    l.wasSurface = atSurface;
+    if (calmSoup && atSurface && still) {
+      l.rippleIn -= dt;
+      if (l.rippleIn <= 0) { addRipple(l, 0.6); l.rippleIn = frand(2.5, 5.5); }
+    } else if (l.rippleIn < 2.5) l.rippleIn = frand(2.5, 5.5);   // wait (staggered) after it calms
+
+    // tumble / tilt
+    if (l.inWord) {
+      const k = clamp(dt * 3, 0, 1), trx = l.tRx + 0.12 * Math.sin(t * 0.9 + l.phase), try_ = l.tRy + 0.12 * Math.cos(t * 0.75 + l.phase * 1.5);
+      l.rx = trx + wrapPi(l.rx - trx) * (1 - k); l.ry = try_ + wrapPi(l.ry - try_) * (1 - k); l.wx = l.wy = 0;
+    } else {
+      // gentle rocking only (more while stirring), always face-up: no tumbling over
+      const amp = 0.05 + 0.13 * intensity;
+      const trx = amp * Math.sin(t * 0.9 + l.phase * 1.3) + 0.4 * tiltY * TILT_MAX / 0.42;   // lean with the tilt
+      const try_ = amp * Math.cos(t * 0.8 + l.phase) - 0.4 * tiltX * TILT_MAX / 0.42;
+      const k = clamp(dt * 3, 0, 1);
+      l.rx += (clamp(trx, -TILT_MAX, TILT_MAX) - l.rx) * k; l.ry += (clamp(try_, -TILT_MAX, TILT_MAX) - l.ry) * k;
+      l.wx = l.wy = 0;
+    }
+    // jiggle: surface letters wobble like they sit on tiny waves (drawn only, physics untouched)
+    const jig = JIGGLE * clamp(1 - l.d / 0.3, 0, 1);
+    l.jx = jig * 0.7 * (Math.sin(t * 7.3 + l.phase * 3) + 0.5 * Math.sin(t * 11.1 + l.phase));
+    l.jy = jig * 0.7 * (Math.cos(t * 6.1 + l.phase * 2) + 0.5 * Math.sin(t * 9.7 + l.phase * 5));
+    l.jrx = jig * 0.10 * Math.sin(t * 5.3 + l.phase * 4);
+    l.jry = jig * 0.10 * Math.cos(t * 4.7 + l.phase * 6);
+    l.jang = jig * 1.5 * Math.sin(t * 3.9 + l.phase * 2.3);
+  }
+
+  // soft repulsion inside a layer: letters ease apart instead of colliding.
+  // A floater and a sunk letter pass over / under each other.
+  //  - far (up to SPREAD_R): a faint push, so a calm soup slowly evens out again
+  //  - near (MIN_DIST): soft push, plus a no-overlap limit that stops letters instead of bouncing
+  //    them (relative speed toward each other is removed), so a tilted pile stacks neatly
+  const SPREAD_R = MIN_DIST * 2.2, SPREAD_ACC = 30;
+  for (let it = 0; it < 2; it++) for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+    const A = L[i], B = L[j];
+    // how much the two share a layer: 1 when at the same depth, fading to 0 by 0.3 apart, so a
+    // letter rising past another eases it aside instead of knocking it away in one frame
+    const wd = clamp((0.3 - Math.abs(A.d - B.d)) / 0.15, 0, 1);
+    if (wd <= 0) continue;
+    const dx = B.x - A.x, dy = B.y - A.y, d2 = dx * dx + dy * dy;
+    if (d2 >= SPREAD_R * SPREAD_R || d2 < 1e-4) continue;
+    const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
+    const wi = A.inWord ? 0 : (B.inWord ? 2 : 1), wj = B.inWord ? 0 : (A.inWord ? 2 : 1);
+    if (it === 0) {
+      const f = ((d < MIN_DIST ? REPEL_ACC * (1 - d / MIN_DIST) : 0) + SPREAD_ACC * (1 - d / SPREAD_R)) * wd;
+      A.vx -= nx * f * wi * dt; A.vy -= ny * f * wi * dt; B.vx += nx * f * wj * dt; B.vy += ny * f * wj * dt;
+    }
+    const minD = MIN_DIST * 0.85;
+    if (d < minD) {
+      const p = Math.min(minD - d, 45 * dt) * wd / (wi + wj || 1);   // at most ~0.75 px per frame
+      A.x -= nx * p * wi; A.y -= ny * p * wi; B.x += nx * p * wj; B.y += ny * p * wj;
+      const vrel = (B.vx - A.vx) * nx + (B.vy - A.vy) * ny;       // closing speed
+      if (vrel < 0) { const q = vrel * wd / (wi + wj || 1); A.vx += nx * q * wi; A.vy += ny * q * wi; B.vx -= nx * q * wj; B.vy -= ny * q * wj; }
+    }
+  }
+  // bowl wall: a soft cushion, letters slow down and slide along it
+  for (const l of L) {
+    const r = Math.hypot(l.x, l.y);
+    if (r > WALL_R - WALL_SOFT && r > 0) {
+      const nx = l.x / r, ny = l.y / r, pen = (r - (WALL_R - WALL_SOFT)) / WALL_SOFT;
+      const vn = l.vx * nx + l.vy * ny;
+      l.vx -= nx * (180 * pen * pen * dt + (vn > 0 ? vn * clamp(pen * 4 * dt, 0, 1) : 0));
+      l.vy -= ny * (180 * pen * pen * dt + (vn > 0 ? vn * clamp(pen * 4 * dt, 0, 1) : 0));
+      if (r > WALL_R) { l.x = nx * WALL_R; l.y = ny * WALL_R; }
+    }
+  }
+  // rings follow their letter (drawn where the letter is on screen); they fade fast once the soup
+  // turns, the spoon tips, or the letter sinks away from the surface
+  const tippedNow = Math.hypot(tiltX, tiltY) > 0.06;
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const rp = ripples[i], l = rp.src;
+    if (l) { const sc = 1 / (1 + PERSP * Math.max(0, l.d)); rp.x = l.x * sc; rp.y = l.y * sc; }
+    const sinking = l && l.d > 0.2;
+    rp.age += dt * (1 + 6 * intensity + (tippedNow ? 3 : 0) + (sinking ? 4 : 0));
+    if (rp.age > RIPPLE_LIFE) ripples.splice(i, 1);
+  }
+}
+
+// ---- rendering ----
+function updateSwirl(dt, intensity) {
+  // rotation of the water itself (same rate the letters are carried at) + a slow idle drift
+  swirlP += clamp(fluidOmega, -SWIRL_MAX, SWIRL_MAX) * dt + 0.03 * dt;
+  if (Math.abs(fluidOmega) > 0.3) swirlDir = Math.sign(fluidOmega);
+  // wind-up eases in / out so the spiral forms and relaxes like real water
+  swirlWind += (intensity * swirlDir - swirlWind) * clamp(dt * 1.2, 0, 1);
+  const tipped = Math.hypot(tiltX, tiltY) > 0.06;
+  swirlVis += ((tipped || forming ? 0 : 1) - swirlVis) * clamp(dt * 2.5, 0, 1);
+  const wa = Math.abs(swirlWind) * swirlVis, funnelR = 6 + 26 * wa;
+  for (let r = 0; r <= NR; r++) {
+    const u = r / NR, wind = swirlWind * 3.6 * Math.pow(1 - u, 1.6);   // radians, inner water leads
+    offF[r] = swirlP + wind; offBk[r] = swirlP * 0.72 + wind * 0.8 + 1.0;
+    const LV = curPal.level;
+    if (r < NR) soupBase[r] = LV * (1 - curPal.edge * u * u)
+                - LV * curPal.dip * wa * Math.exp(-((r / funnelR) ** 2))             // dip in the middle
+                + LV * curPal.lip * wa * Math.exp(-(((r - funnelR * 1.35) / 5) ** 2));
+    if (r < NR) depthR[r] = curPal.cream ? rimDepth(u) : 0;
+  }
+  lineA = 0.75 * wa; lineB = 0.32 * wa;   // only while stirring: calm / tipped / sentence = no lines at all
+  for (let g = 0; g < 256; g++) soupPal[g] = soupCol(g);
+  const fl = curPal.level * (curPal.cream ? 0.97 : 0.8) / 255;   // deep letters fade into the soup colour
+  fogCol = [Math.min(1, soupTint[0] * fl), Math.min(1, soupTint[1] * fl), Math.min(1, soupTint[2] * fl)];
+  if (curPal.photo && photoPx) fogCol = photoAvg.map(v => v * photoBright * 0.9);
+  if (curPal.gloss) updateGloss(funnelR, wa, dt);
+}
+function strokePieces(pieces, off, strength) {
+  const g = swirlCtx; g.lineCap = "round";
+  for (const pc of pieces) {
+    let px = 0, py = 0, first = true;
+    const steps = Math.max(8, Math.ceil(pc.span * pc.r0 / 3));        // ~3 px per step: smooth
+    const tight = 1 + 1.5 * Math.abs(swirlWind);                        // stirring spirals inward faster
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps, a = pc.span * t;
+      const r = Math.max(2, pc.r0 - pc.drift * tight * a), ri = Math.min(NR, Math.round(r));
+      const th = pc.th0 + swirlDir * a + off[ri];                       // runs with the flow
+      const x = CX + Math.cos(th) * r, y = CY + Math.sin(th) * r;
+      if (!first) {
+        const u = r / NR, taper = Math.sin(Math.PI * t);                 // thin out at both ends
+        const fade = Math.min(1, (r - 3) / 12) * Math.min(1, (NR - 2 - r) / 8);
+        const a = strength * pc.lum * taper * Math.max(0, fade);
+        if (a > 0.01) {
+          const v = Math.round(Math.min(1, a) * 255);                    // brightness, not alpha:
+          g.strokeStyle = `rgb(${v},${v},${v})`;                         // joints don't pile up
+          g.lineWidth = (0.6 + 1.8 * (1 - u)) * (0.4 + 0.6 * taper);    // thick centre, thin rim
+          g.beginPath(); g.moveTo(px, py); g.lineTo(x, y); g.stroke();
+        }
+      }
+      px = x; py = y; first = false;
+    }
+  }
+}
+// cream extras (built once): a soft light reflection top-left, a smooth lumpy texture in polar
+// space (so it can turn with the soup), and specks of black pepper and green herbs
+const sheen = new Float32Array(W * H), creamTex = new Float32Array(NR * 512);
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  const dx = x - CX + 38, dy = y - CY + 42;
+  sheen[y * W + x] = Math.exp(-(dx * dx * 0.7 + dy * dy) / (2 * 26 * 26)) - 0.35 * Math.exp(-(((x - CX - 30) ** 2) + ((y - CY - 34) ** 2)) / (2 * 40 * 40));
+}
+{
+  let st = 77; const rnd = () => (st = (st * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const wv = Array.from({ length: 6 }, (_, i) => ({ k: 2 + i * 2, rho: (rnd() - 0.5) * 0.5, ph: rnd() * TWO_PI, w: 1 / (1 + i * 0.5) }));
+  for (let r = 0; r < NR; r++) for (let i = 0; i < 512; i++) {
+    const th = i * TWO_PI / 512; let n = 0;
+    for (const w of wv) n += w.w * Math.sin(w.k * th + w.rho * r + w.ph + 0.08 * r * Math.sin(th * 3 + w.ph));
+    creamTex[r * 512 + i] = n / 2.4;
+  }
+}
+const SPECKS = (() => {
+  let st = 991; const rnd = () => (st = (st * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const out = [];
+  for (let i = 0; i < 34; i++) out.push({ r: 12 + rnd() * (NR - 18), th: rnd() * TWO_PI, herb: i < 9, size: 0.6 + rnd() * 0.8, rot: rnd() * TWO_PI });
+  return out;
+})();
+// Glossy surface: a lamp above the top-left and the viewer above the bowl. Every frame the liquid
+// surface gets a slope at each pixel: the whole surface leans when the spoon tips or the soup
+// sloshes, the whirlpool dips into a funnel, and the liquid climbs a little at the bowl wall
+// (meniscus). The highlight is where the surface faces halfway between lamp and eye, so it slides
+// across the bowl as you tilt, swings with the slosh, and curls around the funnel while stirring.
+const GL_LAMP = [-70, -85, 230], GL_EYE = [0, 0, 420];
+const glH = new Float32Array(W * H * 3), glL = new Float32Array(W * H * 3), glDir = new Float32Array(W * H * 2);
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  const p = y * W + x, px = x - CX + 0.5, py = y - CY + 0.5;
+  let lx = GL_LAMP[0] - px, ly = GL_LAMP[1] - py, lz = GL_LAMP[2], ll = Math.hypot(lx, ly, lz); lx /= ll; ly /= ll; lz /= ll;
+  let vx = GL_EYE[0] - px, vy = GL_EYE[1] - py, vz = GL_EYE[2], vl = Math.hypot(vx, vy, vz); vx /= vl; vy /= vl; vz /= vl;
+  let hx = lx + vx, hy = ly + vy, hz = lz + vz, hl = Math.hypot(hx, hy, hz);
+  glH.set([hx / hl, hy / hl, hz / hl], p * 3); glL.set([lx, ly, lz], p * 3);
+  const r = Math.hypot(px, py) || 1; glDir[p * 2] = px / r; glDir[p * 2 + 1] = py / r;
+}
+// Depth of the liquid surface (milk / cream only): a soft shadow ring a little inside the bowl
+// wall, fading out again before the very edge, where the surface curves up (meniscus) and catches
+// the light; plus a gentle light gradient across the bowl, brighter toward the lamp (top-left).
+// The firmware (soup_cereal) uses the same numbers.
+// Negative depth darkens toward the shadow colour (black = plain darker), positive adds light of
+// the light colour (white = plain brighter).
+let RIM_SHADOW = 0.06, RIM_LIGHT = 0.05, SIDE_SHADE = 0.05, GLOSS_MOVE = 0.5, GLOSS_LAG = 0.5;
+let RIM_SHADOW_U = 0.86, RIM_SHADOW_W = 0.07, RIM_LIGHT_W = 0.08;
+let shadeCol = [0, 0, 0], lightCol = [1, 1, 1];
+const depthR = new Float32Array(NR);         // rimDepth per radius, this frame
+function rimDepth(u) {                       // depth (fraction of the level) at radius u
+  const k = clamp((u - (1 - RIM_LIGHT_W)) / RIM_LIGHT_W, 0, 1);
+  return -RIM_SHADOW * Math.exp(-(((u - RIM_SHADOW_U) / RIM_SHADOW_W) ** 2)) + RIM_LIGHT * k * k * (3 - 2 * k);
+}
+const sideTab = new Float32Array(W * H);     // -1 (away from the lamp) .. +1 (toward it) across the bowl
+{
+  const l = Math.hypot(GL_LAMP[0], GL_LAMP[1]), lx = GL_LAMP[0] / l, ly = GL_LAMP[1] / l;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) sideTab[y * W + x] = ((x - CX + 0.5) * lx + (y - CY + 0.5) * ly) / NR;
+}
+let glSlopeX = 0, glSlopeY = 0;
+let HL_STRETCH = 3, HL_WAVE = 1;              // sliders 高光變形 / 高光波動
+let glTX = 1, glTY = 0, glCurv = 0, glWX = 1, glWY = 0, glWaveA = 0, glWavePh = 0;
+const GL_WAVE_K = TWO_PI / (NR * 0.9);
+// extra surface slope at (px, py) from the centre: sag along the lean + slosh waves
+function glExtra(px, py) {
+  const a = (px * glTX + py * glTY) * glCurv, w = glWaveA * Math.cos(GL_WAVE_K * (px * glWX + py * glWY) - glWavePh);
+  return [a * glTX + w * glWX, a * glTY + w * glWY];
+}
+const glRad = new Float32Array(NR);          // radial slope per radius (funnel + meniscus), this frame
+function updateGloss(funnelR, wa, dt) {
+  // whole-surface lean: tipping the spoon + the slosh wave; the highlight follows it only partly
+  // (GLOSS_MOVE) and lags behind (GLOSS_LAG seconds), so it glides instead of jumping with the hand
+  const tx = (tiltX * 0.22 + sloshX * 0.0035) * GLOSS_MOVE, ty = (tiltY * 0.22 + sloshY * 0.0035) * GLOSS_MOVE;
+  const k = GLOSS_LAG > 0 ? Math.min(1, dt / GLOSS_LAG) : 1;
+  glSlopeX += (tx - glSlopeX) * k; glSlopeY += (ty - glSlopeY) * k;
+  // highlight shape: the tipped surface sags a little along the lean (concave), so the highlight
+  // stretches into an oval that way; sloshing sends slow waves across it, so it wobbles
+  const lean = Math.hypot(glSlopeX, glSlopeY);
+  glTX = lean > 1e-5 ? glSlopeX / lean : 1; glTY = lean > 1e-5 ? glSlopeY / lean : 0;
+  glCurv = -HL_STRETCH * lean / NR;
+  const sv = Math.hypot(sloshVX, sloshVY);
+  if (sv > 1e-3) { glWX = sloshVX / sv; glWY = sloshVY / sv; }
+  glWaveA += (HL_WAVE * 0.0015 * sv - glWaveA) * Math.min(1, dt * 3);
+  glWavePh += 4 * dt;
+  const D = 14 * wa, f2 = funnelR * funnelR;
+  for (let r = 0; r < NR; r++) {
+    const u = r / NR, men = u > 0.82 ? 0.35 * ((u - 0.82) / 0.18) ** 2 : 0;
+    glRad[r] = D * 2 * r / f2 * Math.exp(-r * r / f2) + men;   // funnel walls rise outward, rim lifts
+  }
+}
+// Highlights the way 18th-century still-life painters put them in: the surface stays mid-tone and
+// light is given by a few small, crisp touches of pure white, placed only where the surface turns
+// toward the light: a broken bright line along the liquid's edge at the bowl wall, short dabs and
+// dots in the brightest zone, and a few sparks on the whirlpool's lip. Each touch checks the surface
+// normal under it this frame, so the touches move, appear and vanish as you tilt and stir.
+const GLINTS = (() => {
+  let st = 4242; const rnd = () => (st = (st * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const out = [];
+  for (let i = 0; i < 72; i++) out.push({ r: 10 + Math.sqrt(rnd()) * (NR - 20), th: rnd() * TWO_PI,
+    len: rnd() < 0.45 ? 0 : 3 + rnd() * 6, size: 0.9 + rnd() * 1.0, k: 0.75 + rnd() * 0.25 });
+  return out;
+})();
+function surfaceNdh(x, y) {                   // how squarely the surface at (x, y) faces lamp + eye
+  const xi = clamp(x | 0, 0, W - 1), yi = clamp(y | 0, 0, H - 1), p = yi * W + xi, r = Math.min(NR - 1, radTab[p]);
+  const e = glExtra(xi - CX + 0.5, yi - CY + 0.5);
+  const sx = glSlopeX + glRad[r] * glDir[p * 2] + e[0], sy = glSlopeY + glRad[r] * glDir[p * 2 + 1] + e[1];
+  const inl = 1 / Math.sqrt(sx * sx + sy * sy + 1), q = p * 3;
+  return (-sx * glH[q] - sy * glH[q + 1] + glH[q + 2]) * inl;
+}
+function whiteDab(cx, cy, ux, uy, len, rad, a) {   // short round-ended stroke (or dot if len = 0)
+  if (a <= 0.02) return;
+  const ext = len + rad + 1.5;
+  for (let y = (cy - ext) | 0; y <= cy + ext; y++) for (let x = (cx - ext) | 0; x <= cx + ext; x++) {
+    if (x < 0 || y < 0 || x >= W || y >= H || radTab[y * W + x] >= RIM_INNER) continue;
+    const dx = x + 0.5 - cx, dy = y + 0.5 - cy, t = clamp(dx * ux + dy * uy, -len / 2, len / 2);
+    const e = Math.hypot(dx - t * ux, dy - t * uy) - rad * (1 - 0.35 * Math.abs(t) / (len / 2 + 0.01));
+    if (e < 0.7) blendPx(y * W + x, [255, 255, 253], a * clamp(0.7 - e, 0, 1));
+  }
+}
+function drawGlints() {
+  const G = curPal.glints;
+  // 1) broken bright line where the liquid meets the bowl, on the side facing the lamp
+  const lampAng = Math.atan2(GL_LAMP[1], GL_LAMP[0]);
+  const lean = Math.hypot(glSlopeX, glSlopeY), leanAng = Math.atan2(-glSlopeY, -glSlopeX);
+  const centre = lean > 0.02 ? Math.atan2(Math.sin(lampAng) + 3 * lean * Math.sin(leanAng), Math.cos(lampAng) + 3 * lean * Math.cos(leanAng)) : lampAng;
+  const rr = NR - 3.2;
+  for (let a = -1.7; a <= 1.7; a += 0.03) {
+    const th = centre + a, dash = Math.sin(th * 23 + 1.3) + 0.55 * Math.sin(th * 7.7);   // broken, uneven
+    if (dash < -0.35) continue;
+    const w = Math.pow(Math.cos(a / 1.7 * Math.PI / 2), 1.5) * (0.65 + 0.35 * Math.min(1, dash + 0.35));
+    const x = CX + Math.cos(th) * rr, y = CY + Math.sin(th) * rr;
+    whiteDab(x, y, -Math.sin(th), Math.cos(th), 1.4, 0.7 + 0.8 * w, w * G);
+  }
+  // 2) dabs and dots on the surface, lit only where it faces the light (they ride the swirl)
+  for (const g of GLINTS) {
+    const ri = Math.min(NR, Math.round(g.r)), th = g.th + offF[ri];
+    const x = CX + Math.cos(th) * g.r, y = CY + Math.sin(th) * g.r;
+    const lit = clamp((surfaceNdh(x, y) - 0.985) / 0.006, 0, 1);
+    whiteDab(x, y, -Math.sin(th), Math.cos(th), g.len, g.size, lit * g.k * G);
+  }
+  // 3) a few sparks on the whirlpool's lip while stirring (where the funnel wall faces the lamp)
+  const wa = Math.abs(swirlWind) * swirlVis;
+  if (wa > 0.15) {
+    const fr = (6 + 26 * wa) * 1.15;
+    for (let i = 0; i < 5; i++) {
+      const th = lampAng + (i - 2) * 0.28 + offF[Math.min(NR, Math.round(fr))] * 0.15;
+      const x = CX + Math.cos(th) * fr, y = CY + Math.sin(th) * fr;
+      whiteDab(x, y, -Math.sin(th), Math.cos(th), i === 2 ? 5 : 2.5, 1.0, (wa - 0.15) * 1.4 * G * (i === 2 ? 1 : 0.7));
+    }
+  }
+}
+function blendPx(p, col, f) {           // col 0..255 rgb array, f 0..1
+  if (f <= 0) return; if (f > 1) f = 1;
+  const px = buf[p], R = px & 255, G = (px >> 8) & 255, B = (px >> 16) & 255;
+  buf[p] = rgb(R + (col[0] - R) * f, G + (col[1] - G) * f, B + (col[2] - B) * f);
+}
+function drawSpecks() {
+  for (const sp of SPECKS) {
+    const ri = Math.min(NR, Math.round(sp.r)), th = sp.th + offF[ri];
+    const cx = CX + Math.cos(th) * sp.r, cy = CY + Math.sin(th) * sp.r;
+    if (sp.herb) {                       // little green leaf bit: short rounded dash
+      const L2 = 2.2 * sp.size + 1, a = sp.rot + th, ux = Math.cos(a), uy = Math.sin(a);
+      for (let y = (cy - 4) | 0; y <= cy + 4; y++) for (let x = (cx - 4) | 0; x <= cx + 4; x++) {
+        const dx = x + 0.5 - cx, dy = y + 0.5 - cy, along = clamp(dx * ux + dy * uy, -L2, L2);
+        const e = Math.hypot(dx - along * ux, dy - along * uy) - 0.9 * sp.size;
+        if (e < 0.8) blendPx(y * W + x, [86, 128, 58], clamp(0.8 - e, 0, 1) * 0.85);
+      }
+    } else {                             // pepper: tiny dark dot
+      const R = 0.55 + 0.45 * sp.size;
+      for (let y = (cy - 2) | 0; y <= cy + 2; y++) for (let x = (cx - 2) | 0; x <= cx + 2; x++) {
+        const e = Math.hypot(x + 0.5 - cx, y + 0.5 - cy) - R;
+        if (e < 0.8) blendPx(y * W + x, [62, 48, 38], clamp(0.8 - e, 0, 1) * 0.8);
+      }
+    }
+  }
+}
+// one cartoon step: 0 below `at`, 1 above, with a soft edge `w` wide (anti-aliased)
+function band(v, at, w) { const k = (v - at) / w + 0.5; return k <= 0 ? 0 : k >= 1 ? 1 : k; }
+// 4x4 ordered dither: the LCD only has 32/64 levels per channel, so smooth light on pale milk
+// showed as rings / blocks. A tiny fixed pattern hides the steps (works the same on the ESP32).
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + 0.5) / 16 - 0.5);
+function drawPhotoSoup() {
+  // picture turns with the soup (optional), darkens a touch toward the bowl wall
+  const a = photoSpin ? -swirlP : 0, c = Math.cos(a), sn = Math.sin(a), kb = photoBright;
+  for (let y = 0; y < H; y++) {
+    const dy = y - CY + 0.5;
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x, r = radTab[p];
+      if (r >= RIM_INNER) { buf[p] = rimLUT[r]; continue; }
+      const dx = x - CX + 0.5;
+      const sx = (CX + dx * c - dy * sn) | 0, sy = (CY + dx * sn + dy * c) | 0;
+      const q = 4 * (clamp(sy, 0, H - 1) * W + clamp(sx, 0, W - 1));
+      const shade = kb * (1 - 0.18 * (r / RIM_INNER) ** 2), d = BAYER[(y & 3) * 4 + (x & 3)];
+      buf[p] = rgb(photoPx[q] * shade + d * 8, photoPx[q + 1] * shade + d * 4, photoPx[q + 2] * shade + d * 8);
+    }
+  }
+}
+function drawSoup() {
+  const cream = curPal.cream, t0 = soupTint[0], t1 = soupTint[1], t2 = soupTint[2];
+  if (curPal.photo && photoPx) drawPhotoSoup();
+  else for (let p = 0; p < W * H; p++) {
+    const r = radTab[p];
+    if (r >= RIM_INNER) { buf[p] = rimLUT[r]; continue; }
+    let base = soupBase[r], white = 0;
+    hlWhite[p] = 0;
+    if (cream) {
+
+      const i = ((((angF[p] - offF[r]) * (512 / TWO_PI)) | 0) & 511);
+      base += curPal.texAmp * creamTex[r * 512 + i] + curPal.sheenAmp * sheen[p];
+      if (curPal.gloss) {
+        // surface normal from this frame's slopes (height rises along +slope)
+        const e = glExtra((p % W) - CX + 0.5, ((p / W) | 0) - CY + 0.5);
+        const sx = glSlopeX + glRad[r] * glDir[p * 2] + e[0], sy = glSlopeY + glRad[r] * glDir[p * 2 + 1] + e[1];
+        const inl = 1 / Math.sqrt(sx * sx + sy * sy + 1), nx = -sx * inl, ny = -sy * inl, nz = inl;
+        const q = p * 3;
+        const ndh = nx * glH[q] + ny * glH[q + 1] + nz * glH[q + 2];
+        const spec = ndh > 0.9 ? Math.pow(ndh, curPal.shine) : 0;
+        const soft = ndh > 0.6 ? Math.pow(ndh, curPal.shine * 0.12) : 0;   // wide sheen around it
+        // smooth light zone (a gradient, no steps) + a crisp-edged pure white highlight in it
+        base += 14 * soft * soft + 8 * spec;
+        white = band(spec, 0.55, 0.025);
+        hlWhite[p] = white;          // drawn later, over the sunk letters (applyHighlight)
+        white = 0;
+        // a thin warm-grey edge just outside the white shape gives it a clear outline on pale milk
+        base -= 16 * band(spec, 0.515, 0.012) * (1 - band(spec, 0.545, 0.01));
+      }
+    }
+    const d = BAYER[((p / W) & 3) * 4 + (p & 3)];
+    let R = base * t0 + d * 8, G = base * t1 + d * 4, B = base * t2 + d * 8;
+    if (cream) {                             // depth: toward the shadow colour, or add the light colour
+      const dp = depthR[r] + SIDE_SHADE * sideTab[p];
+      if (dp < 0) { R += (shadeCol[0] * 255 - R) * -dp; G += (shadeCol[1] * 255 - G) * -dp; B += (shadeCol[2] * 255 - B) * -dp; }
+      else { const L = curPal.level * dp; R += L * lightCol[0]; G += L * lightCol[1]; B += L * lightCol[2]; }
+    }
+    if (white > 0) { R += (255 - R) * white; G += (255 - G) * white; B += (255 - B) * white; }
+    buf[p] = rgb(R, G, B);
+  }
+  if (!bowlRim && curPal.bowl && !(curPal.photo && photoPx)) extendSoupToEdge();
+  if (cream && curPal.specks) drawSpecks();
+  // (painted highlights are drawn with the water layer, over the sunk letters)
+  // smooth white strokes, blended over the soup
+  const g = swirlCtx;
+  g.globalCompositeOperation = "source-over"; g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  g.globalCompositeOperation = "lighten";                              // keep the brightest stroke per pixel
+  strokePieces(SWIRL_BACK, offBk, lineB);
+  strokePieces(SWIRL_FRONT, offF, lineA);
+  g.globalCompositeOperation = "source-over";
+  const d = g.getImageData(0, 0, W, H).data;
+  const lineRGB = curPal.line.map(v => v * 255);
+  for (let p = 0; p < W * H; p++) {
+    const k = d[4 * p];
+    if (k < 3 || radTab[p] >= RIM_INNER) continue;
+    blendPx(p, lineRGB, (k / 255) * (curPal.cream ? 0.55 : 1));
+  }
+}
+// ripple: broken arc pieces that spread out and fade (not a full ring). Each piece is brightest
+// in its middle and tapers to nothing at both ends; pieces shrink a little as they spread.
+function arcWeight(arcs, ang, grow) {
+  let w = 0;
+  for (const [a0, len0] of arcs) {
+    const len = len0 * grow, mid = a0 + len0 / 2;
+    let d = (ang - mid) % TWO_PI; if (d > Math.PI) d -= TWO_PI; if (d < -Math.PI) d += TWO_PI;
+    if (Math.abs(d) < len / 2) w = Math.max(w, Math.cos(d / len * Math.PI));
+  }
+  return w;
+}
+function drawRipple(rp) {
+  // eases out: spreads quickly at first, then drifts wider and fades slowly; short fade-in
+  const u = rp.age / RIPPLE_LIFE, R = 5 + (RIPPLE_R - 5) * (1 - (1 - u) * (1 - u)), Ri = R * 0.62;
+  const a = rp.amp * Math.min(1, u / 0.08) * Math.pow(1 - u, 1.3) * 170;
+  const Ri2 = R * 0.6;
+  const rippleRGB = curPal.ripple.map(v => v * 255);
+  const grow = 1 - 0.35 * u, rot = rp.spin * u;
+  const cx = CX + rp.x, cy = CY + rp.y, x0 = Math.max(0, (cx - R - 2) | 0), x1 = Math.min(W - 1, (cx + R + 2) | 0);
+  const y0 = Math.max(0, (cy - R - 2) | 0), y1 = Math.min(H - 1, (cy + R + 2) | 0);
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    if (radTab[y * W + x] >= RIM_INNER - 1) continue;
+    const dx = x + 0.5 - cx, dy = y + 0.5 - cy, dist = Math.hypot(dx, dy);
+    const eo = Math.abs(dist - R), ei = Math.abs(dist - Ri2);
+    if (eo > 2 && ei > 1.4) continue;
+    const k = Math.max(eo <= 2 ? 1 - eo / 2 : 0, ei <= 1.4 ? 0.4 * (1 - ei / 1.4) : 0);   // ring + faint inner ring
+    blendPx(y * W + x, rippleRGB, Math.min(1, a * k / (curPal.cream ? 300 : 230)));
+  }
+}
+function rasterTri(ax, ay, az, bx, by, bz, cx, cy, cz, col, wx0, wy0, wx1, wy1) {
+  const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+  if (Math.abs(area) < 1) return;
+  const inv = 1 / area, dzdx = ((bz - az) * (cy - ay) - (cz - az) * (by - ay)) * inv, dzdy = ((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) * inv;
+  let t;
+  if (by < ay) { t = ax; ax = bx; bx = t; t = ay; ay = by; by = t; t = az; az = bz; bz = t; }
+  if (cy < ay) { t = ax; ax = cx; cx = t; t = ay; ay = cy; cy = t; t = az; az = cz; cz = t; }
+  if (cy < by) { t = bx; bx = cx; cx = t; t = by; by = cy; cy = t; t = bz; bz = cz; cz = t; }
+  let ys = Math.ceil(ay - 0.5), ye = Math.ceil(cy - 0.5) - 1;
+  if (ys < wy0) ys = wy0; if (ye > wy1) ye = wy1; if (ys > ye) return;
+  const sAC = (cx - ax) / (cy - ay), sAB = by - ay > 1e-6 ? (bx - ax) / (by - ay) : 0, sBC = cy - by > 1e-6 ? (cx - bx) / (cy - by) : 0;
+  for (let y = ys; y <= ye; y++) {
+    const py = y + 0.5; let xa = ax + (py - ay) * sAC, xb = py < by ? ax + (py - ay) * sAB : bx + (py - by) * sBC;
+    if (xa > xb) { t = xa; xa = xb; xb = t; }
+    let xs = Math.ceil(xa - 0.5), xe = Math.ceil(xb - 0.5) - 1;
+    if (xs < wx0) xs = wx0; if (xe > wx1) xe = wx1; if (xs > xe) continue;
+    let zf = az + dzdx * (xs + 0.5 - ax) + dzdy * (py - ay);
+    const row = y * W, zr = (y - wy0) * ZB - wx0;
+    for (let x = xs; x <= xe; x++, zf += dzdx) { const z = zf | 0; if (z > zbuf[zr + x]) { zbuf[zr + x] = z; buf[row + x] = col; } }
+  }
+}
+const vx = new Float32Array(1024), vy = new Float32Array(1024), vz = new Float32Array(1024);
+function drawLetter3D(l) {
+  const V = font.V, T = font.T, m = 4 * l.ch, v0 = font.L[m], nv = font.L[m + 1], t0 = font.L[m + 2], nt = font.L[m + 3];
+  const s = 1 / (1 + PERSP * l.d), S = LETTER_PX * s * (font.unit / 127);
+  const ox = CX + l.x * s + (l.jx || 0), oy = CY + l.y * s + (l.jy || 0);
+  const fog = l.d <= 0 ? 1 : 1 - (1 - FOG_MIN) * l.d;
+  const yaw = (l.ang + (l.jang || 0)) * 0.01745329, rx = l.rx + (l.jrx || 0), ry = l.ry + (l.jry || 0);
+  const cz = Math.cos(yaw), sz = Math.sin(yaw), cy = Math.cos(ry), sy = Math.sin(ry), cx = Math.cos(rx), sx = Math.sin(rx);
+  const a0 = cy, a1 = sy * sx, a2 = sy * cx, b0 = 0, b1 = cx, b2 = -sx, c0 = -sy, c1 = cy * sx, c2 = cy * cx;
+  const M00 = cz * a0 - sz * b0, M01 = cz * a1 - sz * b1, M02 = cz * a2 - sz * b2;
+  const M10 = sz * a0 + cz * b0, M11 = sz * a1 + cz * b1, M12 = sz * a2 + cz * b2;
+  let minx = 1e9, miny = 1e9, maxx = -1e9, maxy = -1e9;
+  for (let i = 0; i < nv; i++) {
+    const k = 3 * (v0 + i), x = V[k], y = V[k + 1], z = V[k + 2];
+    vx[i] = ox + (M00 * x + M01 * y + M02 * z) * S; vy[i] = oy + (M10 * x + M11 * y + M12 * z) * S; vz[i] = (c0 * x + c1 * y + c2 * z) * S * 16;
+    if (vx[i] < minx) minx = vx[i]; if (vx[i] > maxx) maxx = vx[i]; if (vy[i] < miny) miny = vy[i]; if (vy[i] > maxy) maxy = vy[i];
+  }
+  let wx0 = Math.floor(minx), wy0 = Math.floor(miny);
+  let wx1 = Math.min(Math.ceil(maxx), wx0 + ZB - 1), wy1 = Math.min(Math.ceil(maxy), wy0 + ZB - 1);
+  wx0 = Math.max(wx0, 0); wy0 = Math.max(wy0, 0); wx1 = Math.min(wx1, W - 1); wy1 = Math.min(wy1, H - 1);
+  if (wx0 > wx1 || wy0 > wy1) return;
+  for (let y = 0; y <= wy1 - wy0; y++) zbuf.fill(-2147483648, y * ZB, y * ZB + wx1 - wx0 + 1);
+  for (let t = 0; t < nt; t++) {
+    const k = 6 * (t0 + t), nx = T[k + 3], ny = T[k + 4], nz = T[k + 5];
+    const tz = c0 * nx + c1 * ny + c2 * nz; if (tz <= 0) continue;
+    const tx = M00 * nx + M01 * ny + M02 * nz, ty = M10 * nx + M11 * ny + M12 * nz;
+    const ndl = (tx * LIGHT_X + ty * LIGHT_Y + tz * LIGHT_Z) / 127;
+    const lum = (AMBIENT + (1 - AMBIENT) * clamp(ndl / LIGHT_Z, 0, 1)) * fog;
+    const col = letterColor(clamp(lum, 0, 1));
+    const i0 = T[k] - v0, i1 = T[k + 1] - v0, i2 = T[k + 2] - v0;
+    rasterTri(vx[i0], vy[i0], vz[i0], vx[i1], vy[i1], vz[i1], vx[i2], vy[i2], vz[i2], col, wx0, wy0, wx1, wy1);
+    trisDrawn++;
+  }
+}
+// layers: sunk letters -> surface ripples -> letters at the surface (so rings sit on the water)
+let renderMode = "2d";
+const drawLetter = l => {
+  if ((l.vis ?? 1) < (renderMode === "2d" ? 0.01 : 0.5)) return;
+  setInk(l); return renderMode === "2d" ? drawLetter2D(l) : drawLetter3D(l);
+};
+// Drawing order is kept from frame to frame and changes only where nobody can see it:
+//  - letters that do NOT overlap on screen re-sort freely by depth (dead band ORDER_HYST)
+//  - letters that DO overlap keep their order while they overlap, unless one is clearly much
+//    deeper (ORDER_CROSS), i.e. it really sank below the other. So a pair touching on screen
+//    never flickers front / back while stirring or while a sentence rises.
+const ORDER_HYST = 0.12, ORDER_CROSS = 0.45;
+let drawOrder = [];
+function overlapOnScreen(a, b) {
+  const sa = 1 / (1 + PERSP * a.d), sb = 1 / (1 + PERSP * b.d);
+  const dx = a.x * sa - b.x * sb, dy = a.y * sa - b.y * sb, r = LETTER_PX * 0.75 * (sa + sb);
+  return dx * dx + dy * dy < r * r;
+}
+function updateDrawOrder() {
+  if (drawOrder.length !== L.length || drawOrder.some(l => !L.includes(l))) drawOrder = [...L].sort((a, b) => b.d - a.d);
+  for (let i = 1; i < drawOrder.length; i++) {          // insertion sort, moving shallower letters up front
+    const k = drawOrder[i]; let j = i - 1;
+    while (j >= 0) {
+      const o = drawOrder[j];                            // drawn before k (should be the deeper one)
+      if (k.d - o.d <= ORDER_HYST) break;                // k not clearly deeper than o: keep
+      if (k.d - o.d < ORDER_CROSS && overlapOnScreen(o, k)) break;   // touching: keep order
+      drawOrder[j + 1] = o; j--;
+    }
+    drawOrder[j + 1] = k;
+  }
+  for (const l of L) l.top = l.top ? l.d < 0.2 : l.d < 0.12;
+}
+function drawScene() {
+  trisDrawn = 0;
+  updateDrawOrder();
+  // one pass in draw order; ripples + shadows go on the water just before the first surface letter
+  let waterDone = false;
+  const water = () => {
+    // the liquid's surface: highlight and painted touches go over the letters under it
+    applyHighlight();
+    if (curPal.cream && curPal.glints) drawGlints();
+    for (const rp of ripples) drawRipple(rp);
+    if (renderMode === "2d") for (const l of drawOrder) if (l.top) drawShadow2D(l);
+    waterDone = true;
+  };
+  for (const l of drawOrder) { if (l.top && !waterDone) water(); drawLetter(l); }
+  if (!waterDone) water();
+}
+// white highlight of the surface, kept per pixel by drawSoup and laid over the sunk letters
+const hlWhite = new Float32Array(W * H);
+function applyHighlight() {
+  if (!(curPal.cream && curPal.gloss) || (curPal.photo && photoPx)) return;
+  for (let p = 0; p < W * H; p++) {
+    const w = hlWhite[p];
+    if (w <= 0) continue;
+    const px = buf[p], R = px & 255, G = (px >> 8) & 255, B = (px >> 16) & 255;
+    buf[p] = rgb(R + (255 - R) * w, G + (255 - G) * w, B + (255 - B) * w);
+  }
+}
+let sheet = false;
+const SHEET = Array.from({ length: 26 }, (_, i) => {
+  const rowN = [5, 6, 6, 5, 4], starts = [0, 5, 11, 17, 22], r = [0, 5, 11, 17, 22, 26].findIndex(v => v > i) - 1, c = i - starts[r];
+  return { x: (c - (rowN[r] - 1) / 2) * 34, y: (r - 2) * 36, ang: 0, rx: 0.18, ry: -0.22, d: 0, ch: i, colorIdx: i % 3 };
+});
+function drawSheet(t) { trisDrawn = 0; for (const l of SHEET) { l.ry = -0.22 + 0.15 * Math.sin(t * 0.8); drawLetter(l); } }
+
+// ---- input ----
+const screen = document.getElementById("screen");
+let dragging = false, lastAng = 0, lastT = 0, handW = 0;
+const angAt = e => { const r = screen.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2); };
+screen.addEventListener("pointerdown", e => { dragging = true; lastAng = angAt(e); lastT = performance.now(); screen.setPointerCapture(e.pointerId); });
+screen.addEventListener("pointermove", e => {
+  if (!dragging) return;
+  const a = angAt(e), now = performance.now(), dt = Math.max((now - lastT) / 1000, 1e-3);
+  const w = clamp(wrapPi(a - lastAng) / dt, -25, 25);
+  handW += (w - handW) * clamp(dt / 0.12, 0, 1); lastAng = a; lastT = now;
+});
+screen.addEventListener("pointerup", () => dragging = false);
+const keys = {};
+function onKey(e, down) {
+  if (down && e.code === "Space") { e.preventDefault(); if (!e.repeat) scoop(); }
+  if (e.code.startsWith("Arrow")) e.preventDefault();
+  keys[e.code] = down;
+}
+addEventListener("keydown", e => onKey(e, true)); addEventListener("keyup", e => onKey(e, false));
+document.getElementById("scoop").onclick = scoop;
+document.getElementById("sheet").onclick = e => { sheet = !sheet; e.target.textContent = sheet ? "回到湯裡" : "顯示 A–Z 字母表"; };
+const fontsEl = document.getElementById("fonts");
+for (const k of Object.keys(FONT_NAMES)) if (FONTS[k]) {
+  const b = document.createElement("button"); b.textContent = FONT_NAMES[k]; b.dataset.f = k;
+  b.onclick = () => { selectFont(k); };
+  if (k === fontKey) b.classList.add("on");
+  fontsEl.appendChild(b);
+}
+function selectFont(k) {
+  if (renderMode === "2d" && !FONT_FAMILY[k]) return;
+  fontKey = k; font = FONTS[k] || font; updateSpacing();
+  ensureSprites(k);
+  if (forming) { scatter(); startForming(); }
+  [...fontsEl.children].forEach(x => x.classList.toggle("on", x.dataset.f === k));
+  remember("font", k);
+}
+function refreshFontButtons() {
+  [...fontsEl.children].forEach(x => x.disabled = renderMode === "2d" ? !FONT_FAMILY[x.dataset.f] : !FONTS[x.dataset.f]);
+  document.getElementById("f2d").style.display = renderMode === "2d" ? "" : "none";
+}
+document.querySelectorAll("#mode button").forEach(b => b.onclick = () => {
+  renderMode = b.dataset.m; document.querySelectorAll("#mode button").forEach(x => x.classList.toggle("on", x === b));
+  refreshFontButtons(); if (renderMode === "2d" && !FONT_FAMILY[fontKey]) selectFont("cooper_black");
+  remember("mode", renderMode);
+});
+document.querySelectorAll("#palette button").forEach(b => b.onclick = () => {
+  const P = PALETTES[b.dataset.p]; curPal = P; letterTint = P.ink; applySoupTint();
+  document.getElementById("photoOpts").style.display = P.photo ? "" : "none";
+  if (P.photo && !photoImg && b.dataset.userClick) document.getElementById("photoFile").click();
+  document.querySelectorAll("#palette button").forEach(x => x.classList.toggle("on", x === b));
+  remember("palette", b.dataset.p);
+});
+let rebuildT = 0;
+const rebuildSoon = () => { clearTimeout(rebuildT); rebuildT = setTimeout(() => ensureSprites(fontKey), 120); };
+// ---- remember every setting in this browser (localStorage) ----
+const STORE = "soupPreview.v1";
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(STORE) || "{}") || {}; } catch (e) {}
+function remember(k, v) { saved[k] = v; try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch (e) {} }
+function slider(id, fn) {
+  const el = document.getElementById(id), out = el.nextElementSibling;
+  if (saved[id] !== undefined) el.value = saved[id];
+  const up = () => { out.textContent = el.value; fn(+el.value); };
+  el.oninput = () => { up(); remember(id, el.value); }; up();
+}
+function checkbox(id, fn) {
+  const el = document.getElementById(id);
+  if (saved[id] !== undefined) el.checked = saved[id];
+  el.onchange = () => { fn(el.checked); remember(id, el.checked); }; fn(el.checked);
+}
+document.getElementById("reset").onclick = () => { try { localStorage.removeItem(STORE); } catch (e) {} location.reload(); };
+slider("size", v => { LETTER_PX = v; updateSpacing(); }); slider("count", v => setCount(v)); slider("amb", v => AMBIENT = v);
+slider("grow", v => { F2D.GROW = v; rebuildSoon(); }); slider("puff", v => { F2D.PUFF = v; rebuildSoon(); });
+slider("side", v => F2D.SIDE = v); slider("spec", v => F2D.SPEC = v); slider("shadow", v => F2D.SHADOW = v);
+checkbox("hideSunk", v => hideSunk = v);
+checkbox("toon", v => F2D.TOON = v); checkbox("outline", v => F2D.OUTLINE = v);
+slider("floatFrac", v => { FLOAT_FRAC = v; assignLayers(); }); slider("jiggle", v => JIGGLE = v); slider("ripple", v => RIPPLE = v);
+slider("rippleLife", v => RIPPLE_LIFE = v); function colorInput(id, fn) {
+  const el = document.getElementById(id);
+  if (saved[id]) el.value = saved[id];
+  el.oninput = () => { fn(el.value); remember(id, el.value); }; fn(el.value);
+}
+[0, 1, 2].forEach(i => colorInput("col" + i, v => { letterColors[i] = v; inkCols[i] = hex01(v); }));
+colorInput("colShadow", v => { shadowColor = v; inkShadowCol = hex01(v); });
+let soupColHex = "#f3f0e8", soupColOn = false;
+const soupColApply = () => { soupOverride = soupColOn ? hex01(soupColHex) : null; applySoupTint(); };
+colorInput("soupCol", v => { soupColHex = v; soupColApply(); });
+checkbox("soupColOn", v => { soupColOn = v; soupColApply(); });
+checkbox("colorOn", v => colorOn = v);
+document.getElementById("reColor").onclick = () => L.forEach(l => l.colorIdx = (Math.random() * 3) | 0);
+slider("spin", v => SPIN_FOLLOW = v); slider("swirlMax", v => SWIRL_MAX = v);
+slider("minDist", v => MIN_DIST = v); slider("leanTilt", v => F2D.LEAN_TILT = v); slider("sinkTilt", v => F2D.SINK_TILT = v);
+slider("glossMove", v => GLOSS_MOVE = v); slider("hlStretch", v => HL_STRETCH = v); slider("hlWave", v => HL_WAVE = v); slider("glossLag", v => GLOSS_LAG = v);
+slider("rimShadow", v => RIM_SHADOW = v); slider("rimLight", v => RIM_LIGHT = v); slider("sideShade", v => SIDE_SHADE = v);
+slider("rimShadowU", v => RIM_SHADOW_U = v); slider("rimShadowW", v => RIM_SHADOW_W = v); slider("rimLightW", v => RIM_LIGHT_W = v);
+colorInput("shadeCol", v => shadeCol = hex01(v)); checkbox("bowlRim", v => bowlRim = v); colorInput("lightCol", v => lightCol = hex01(v));
+// restore the picked mode / colour / font
+if (saved.mode) document.querySelector(`#mode [data-m="${saved.mode}"]`)?.click();
+// picture controls
+document.querySelectorAll("#palette button").forEach(b => b.addEventListener("pointerdown", () => b.dataset.userClick = "1"));
+document.getElementById("photoPick").onclick = () => document.getElementById("photoFile").click();
+document.getElementById("photoFile").onchange = e => {
+  const f = e.target.files && e.target.files[0]; if (!f) return;
+  const rd = new FileReader(); rd.onload = () => photoLoad(rd.result, true); rd.readAsDataURL(f);
+  e.target.value = "";
+};
+slider("photoSize", v => { photoZoom = v; photoBake(); });
+slider("photoX", v => { photoX = v; photoBake(); });
+slider("photoY", v => { photoY = v; photoBake(); });
+document.getElementById("photoReset").onclick = () => {
+  for (const [id, v] of [["photoSize", 1], ["photoX", 0], ["photoY", 0]]) {
+    const el = document.getElementById(id); el.value = v; el.oninput();
+  }
+};
+slider("photoBright", v => photoBright = v);
+slider("photoVeil", v => { photoVeil = v; photoBake(); });
+slider("photoBlur", v => { photoBlur = v; photoBake(); });
+slider("photoSat", v => { photoSat = v; photoBake(); });
+colorInput("photoVeilCol", v => { photoVeilCol = hex01(v).map(c => c * 255); photoBake(); });
+slider("ringW", v => F2D.RING_W = v);
+if (saved.ring) F2D.RING = saved.ring;
+document.querySelectorAll("#ring button").forEach(b => {
+  b.classList.toggle("on", b.dataset.r === F2D.RING);
+  b.onclick = () => { F2D.RING = b.dataset.r; remember("ring", F2D.RING); document.querySelectorAll("#ring button").forEach(x => x.classList.toggle("on", x === b)); };
+});
+checkbox("photoSpin", v => photoSpin = v);
+try { const d = localStorage.getItem(PHOTO_STORE); if (d) photoLoad(d, false); } catch (e) {}
+if (saved.palette) document.querySelector(`#palette [data-p="${saved.palette}"]`)?.click();
+if (saved.font && (renderMode === "2d" ? FONT_FAMILY[saved.font] : FONTS[saved.font])) selectFont(saved.font);
+refreshFontButtons(); ensureSprites(fontKey);
+
+// floating window: Chrome's Document Picture-in-Picture stays on top of other windows.
+// Elsewhere fall back to a small popup window.
+const pipBtn = document.getElementById("pip");
+if (new URLSearchParams(location.search).has("mini")) document.body.classList.add("mini");
+function popupFallback() {
+  const w = window.open("?mini=1", "soupmini", "popup,width=440,height=440");
+  if (!w) alert("這個瀏覽器開不了浮動視窗。請用 Chrome 或 Edge 開 http://localhost:8765 再按一次。");
+}
+pipBtn.onclick = async () => {
+  if (!("documentPictureInPicture" in window)) return popupFallback();
+  let pw;
+  try { pw = await documentPictureInPicture.requestWindow({ width: 420, height: 420 }); }
+  catch (e) { return popupFallback(); }      // e.g. the Claude app's built-in browser pane
+  pw.document.body.style.cssText = "margin:0;background:#000;display:flex;align-items:center;justify-content:center;height:100vh;overflow:hidden";
+  const slot = document.createElement("div"); slot.className = "slot"; slot.textContent = "畫面在浮動視窗裡；關掉浮動視窗就會回到這裡";
+  screen.replaceWith(slot);
+  screen.style.cssText = "width:100vmin;height:100vmin;box-shadow:none";
+  pw.document.body.appendChild(screen);
+  pw.addEventListener("keydown", e => onKey(e, true)); pw.addEventListener("keyup", e => onKey(e, false));
+  pw.addEventListener("pagehide", () => { screen.style.cssText = ""; slot.replaceWith(screen); });
+};
+
+// ---- auto-update: reload by itself when index.html / fake3d.js change on disk ----
+// (settings and the picture are remembered, so a reload keeps everything as you left it)
+(() => {
+  const files = ["index.html", "fake3d.js"], seen = {};
+  const check = async () => {
+    for (const f of files) {
+      try {
+        const r = await fetch(f, { method: "HEAD", cache: "no-store" });
+        const stamp = r.headers.get("Last-Modified") || r.headers.get("Content-Length");
+        if (seen[f] && stamp && stamp !== seen[f]) { location.reload(); return; }
+        seen[f] = stamp;
+      } catch (e) {}
+    }
+  };
+  check(); setInterval(check, 2000);
+})();
+
+// ---- loop ----
+let prev = performance.now(), fps = 0, fpsN = 0, fpsT = prev;
+const stats = document.getElementById("stats");
+function frame(now) {
+  const dt = clamp((now - prev) / 1000, 0.001, 0.05); prev = now; const t = now / 1000;
+  if (!dragging || now - lastT > 80) handW *= Math.exp(-dt / 0.3);
+  stir = clamp(handW * STIR_GAIN, -OMEGA_MAX, OMEGA_MAX);
+  // arrow keys tilt smoothly (like a hand tipping the spoon), up to ~25°
+  const tx = (keys.ArrowRight ? 0.42 : 0) - (keys.ArrowLeft ? 0.42 : 0), ty = (keys.ArrowDown ? 0.42 : 0) - (keys.ArrowUp ? 0.42 : 0);
+  tiltX += (tx - tiltX) * clamp(dt * 5, 0, 1); tiltY += (ty - tiltY) * clamp(dt * 5, 0, 1);
+  if (forming && Math.abs(stir) > SCATTER_STIR && now - formedAt > SCATTER_GRACE_MS) scatter();
+  const target = forming ? 0 : stir, rate = Math.abs(target) > Math.abs(fluidOmega) ? FLUID_SPINUP : FLUID_COAST;
+  fluidOmega += (target - fluidOmega) * (1 - Math.exp(-dt * rate));
+  const intensity = clamp(Math.abs(fluidOmega) / OMEGA_MAX, 0, 1);
+  stepPhysics(dt, t);
+  updateSwirl(dt, intensity); drawSoup();
+  if (sheet) drawSheet(t); else drawScene();
+  ctx.putImageData(img, 0, 0);
+  fpsN++; if (now - fpsT > 500) { fps = fpsN * 1000 / (now - fpsT); fpsN = 0; fpsT = now; }
+  const nvMax = Math.max(...Array.from({ length: 26 }, (_, i) => font.L[4 * i + 1]));
+  stats.textContent = `瀏覽器 ${fps.toFixed(0)} fps（不代表實機）\n攪動 ${stir.toFixed(1)}  傾斜 ${tiltX.toFixed(2)}, ${tiltY.toFixed(2)} g\n` +
+    (renderMode === "2d" ? `2D 模式：畫了 ${trisDrawn} 個字母圖，漣漪 ${ripples.length} 圈` :
+    `本幀畫了 ${trisDrawn} 個三角形，漣漪 ${ripples.length} 圈\n字型 ${font.T.length / 6} 個三角形，單字最多 ${nvMax} 點`);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

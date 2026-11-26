@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>字母湯模擬器</title>
+<style>
+  :root {
+    --bg-top: #f6efe4; --bg-bot: #e4d8c6; --ink: #2b241d; --muted: #6f6355;
+    --card: rgba(255, 252, 246, 0.82); --line: rgba(60, 45, 30, 0.14);
+    --accent: #c4562b; --accent-ink: #fff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg-top: #2a2622; --bg-bot: #171512; --ink: #f1e9dd; --muted: #a99d8e;
+      --card: rgba(30, 27, 23, 0.82); --line: rgba(255, 240, 220, 0.14);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg-top: #2a2622; --bg-bot: #171512; --ink: #f1e9dd; --muted: #a99d8e;
+    --card: rgba(30, 27, 23, 0.82); --line: rgba(255, 240, 220, 0.14);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    background: radial-gradient(120% 90% at 50% 20%, var(--bg-top), var(--bg-bot));
+    color: var(--ink);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  }
+  #view { position: fixed; inset: 0; touch-action: none; cursor: grab; }
+  #view.stirring { cursor: grabbing; }
+  #view canvas { display: block; width: 100%; height: 100%; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  }
+  #intro { position: fixed; top: 16px; left: 16px; max-width: 300px; padding: 12px 14px; }
+  #intro h1 { margin: 0 0 4px; font-size: 17px; letter-spacing: 0.02em; }
+  #intro p { margin: 0; color: var(--muted); font-size: 13px; }
+  #intro ul { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
+  #intro kbd {
+    font: 12px ui-monospace, Menlo, monospace; padding: 0 4px; border: 1px solid var(--line);
+    border-radius: 4px; background: rgba(127, 127, 127, 0.08);
+  }
+  #style-panel {
+    position: fixed; top: 16px; left: 16px; width: 380px; bottom: calc(80px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  #style-panel[hidden] { display: none; }
+  #style-panel:has(#panel-cereal[hidden]) { bottom: auto; height: auto; }
+  body.panel-open #intro { display: none; }
+  #style-panel header { display: flex; gap: 8px; align-items: center; padding: 10px 10px 8px 12px; }
+  #style-switch { display: flex; flex: 1; border: 1px solid var(--line); border-radius: 10px; padding: 2px; gap: 2px; }
+  #style-switch button, #style-close {
+    font: inherit; font-size: 13px; color: var(--ink); background: transparent; border: 0; border-radius: 8px;
+    padding: 6px 10px; cursor: pointer;
+  }
+  #style-switch button { flex: 1; }
+  #style-switch button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  #style-close { color: var(--muted); }
+  #panel-cereal, #panel-firmware { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  #panel-cereal[hidden], #panel-firmware[hidden] { display: none; }
+  #style-panel .note { margin: 0 12px 8px; color: var(--muted); font-size: 12px; }
+  #cereal-frame { flex: 1; min-height: 0; width: 100%; border: 0; border-top: 1px solid var(--line); background: #26262c; }
+  #style-panel .opt { display: flex; gap: 8px; align-items: flex-start; margin: 4px 12px 12px; font-size: 13px; cursor: pointer; }
+  #style-panel .opt input { margin: 3px 0 0; accent-color: var(--accent); }
+  #intro details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 6px; }
+
+  #screen-wrap { position: fixed; top: 16px; right: 16px; padding: 10px; text-align: center; }
+  #screen-wrap.hidden { display: none; }
+  #soup {
+    display: block; width: 180px; height: 180px; border-radius: 50%;
+    image-rendering: pixelated; background: #000;
+    box-shadow: 0 0 0 4px #111, 0 6px 18px rgba(0, 0, 0, 0.3);
+  }
+  #screen-wrap small { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; }
+
+  #bar {
+    position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    display: flex; gap: 6px; padding: 6px; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 32px);
+  }
+  #bar button {
+    font: inherit; font-size: 14px; color: var(--ink); background: transparent;
+    border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; cursor: pointer;
+  }
+  #bar button:hover { background: rgba(127, 127, 127, 0.1); }
+  #bar button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+  #bar button.on { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  #hud {
+    position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); padding: 8px 10px;
+    font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre; color: var(--muted);
+  }
+  #status {
+    position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    padding: 8px 12px; font-size: 13px; max-width: calc(100vw - 32px); text-align: center;
+  }
+  #loading { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 10px 14px; }
+
+  @media (max-width: 700px) {
+    #intro { right: 16px; max-width: none; padding: 10px 12px; }
+    #intro h1 { font-size: 16px; }
+    #screen-wrap { top: auto; bottom: calc(76px + env(safe-area-inset-bottom)); right: 16px; padding: 6px; }
+    #soup { width: 110px; height: 110px; }
+    #screen-wrap small, #hud, #btn-reset { display: none; }
+    #bar { left: 16px; right: 16px; transform: none; max-width: none; flex-wrap: nowrap; }
+    #bar button { flex: 1 1 auto; padding: 8px 6px; font-size: 13px; white-space: nowrap; }
+    #status { bottom: calc(200px + env(safe-area-inset-bottom)); }
+    #style-panel { top: auto; right: 16px; width: auto; height: 58vh; bottom: calc(76px + env(safe-area-inset-bottom)); }
+    /* drawer open: the small screen moves to the top so you can see what a setting does */
+    body.panel-open #screen-wrap { top: 16px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); }
+    body.panel-open #screen-wrap.hidden { display: block; }
+    body.panel-open #soup { width: 150px; height: 150px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="view"></div>
+
+<div id="intro" class="card">
+  <h1>字母湯模擬器</h1>
+  <p id="intro-sub">湯勺版外殼＋新畫面預覽（脆片字母）</p>
+  <details open>
+    <summary>操作方式</summary>
+    <ul>
+      <li>在湯面上拖曳<b>畫圈</b>＝攪動，越快越亂</li>
+      <li>拖曳其他地方＝轉視角，滾輪＝縮放</li>
+      <li><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 或 <kbd>WASD</kbd>＝傾斜</li>
+      <li><kbd>空白鍵</kbd>、雙擊湯面或「舀一下」＝舀；再舀一次或用力攪動＝散開</li>
+      <li><kbd>E</kbd>＝拆開／組合</li>
+      <li>手機：按「手機感測」，螢幕朝上平拿，畫小圈攪動、用力抖一下＝舀（需要 HTTPS）</li>
+    </ul>
+  </details>
+</div>
+
+<section id="style-panel" class="card" hidden aria-label="畫面設定">
+  <header>
+    <div id="style-switch" role="group" aria-label="螢幕畫面">
+      <button data-style="cereal">新畫面預覽</button><button data-style="firmware">韌體現況</button>
+    </div>
+    <button id="style-close" aria-label="關閉畫面設定">✕</button>
+  </header>
+  <div id="panel-cereal">
+    <p class="note">bomibobo 的 <code>firmware/preview</code>（脆片字母、顏色、字體、漣漪）。下面的設定會自動記住；攪動、傾斜、舀都由模擬器操作。</p>
+    <iframe id="cereal-frame" title="畫面預覽設定"></iframe>
+  </div>
+  <div id="panel-firmware" hidden>
+    <p class="note">韌體 <code>soup_imu</code> 目前的黑白 3D 字母畫面。</p>
+    <label class="opt"><input type="checkbox" id="opt-hide-sunk" checked> 句子浮出時，其他字母沉下去淡出（新預覽的效果，韌體還沒有）</label>
+  </div>
+</section>
+
+<div id="screen-wrap" class="card">
+  <canvas id="soup" width="240" height="240"></canvas>
+  <small>螢幕 240×240（實際像素）</small>
+</div>
+
+<div id="bar" class="card">
+  <button id="btn-scoop" class="primary">舀一下</button>
+  <button id="btn-motion">手機感測</button>
+  <button id="btn-explode">拆開</button>
+  <button id="btn-style">畫面設定</button>
+  <button id="btn-screen" class="on">小螢幕</button>
+  <button id="btn-reset">重設視角</button>
+</div>
+
+<div id="hud" class="card"></div>
+<div id="status" class="card" hidden></div>
+<div id="loading" class="card">載入外殼模型…</div>
+
+<script>if (matchMedia('(max-width: 700px)').matches) document.querySelector('#intro details').open = false;</script>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
